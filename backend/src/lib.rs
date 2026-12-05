@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{Path, Query, State},
@@ -10,6 +10,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
+use sysinfo::{Disks, System};
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
@@ -108,6 +109,8 @@ async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<HealthRes
 struct MetricsResponse {
     uptime_seconds: u64,
     telemetry: TelemetryStatus,
+    host: HostMetrics,
+    services: TelemetryServices,
 }
 
 #[derive(Serialize)]
@@ -116,12 +119,106 @@ struct TelemetryStatus {
     detail: &'static str,
 }
 
+#[derive(Serialize)]
+struct HostMetrics {
+    cpu_usage_percent: f32,
+    memory_used_bytes: u64,
+    memory_total_bytes: u64,
+    storage_used_bytes: u64,
+    storage_total_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct TelemetryServices {
+    database: ServiceHealth,
+    event_bus: ServiceHealth,
+    agent_runtime: ServiceHealth,
+    model_runtime: ServiceHealth,
+}
+
+#[derive(Serialize)]
+struct ServiceHealth {
+    status: &'static str,
+    detail: &'static str,
+}
+
 async fn metrics(State(state): State<AppState>) -> Json<MetricsResponse> {
+    let mut system = System::new();
+    system.refresh_memory();
+    system.refresh_cpu_all();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    system.refresh_cpu_all();
+
+    let disks = Disks::new_with_refreshed_list();
+    let (storage_total_bytes, storage_available_bytes) =
+        disks
+            .list()
+            .iter()
+            .fold((0_u64, 0_u64), |(total, available), disk| {
+                (
+                    total.saturating_add(disk.total_space()),
+                    available.saturating_add(disk.available_space()),
+                )
+            });
+    let cpu_usage = system.global_cpu_usage();
+    let cpu_usage_percent = if cpu_usage.is_finite() {
+        cpu_usage.clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let database = match tokio::time::timeout(
+        Duration::from_secs(1),
+        sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.pool),
+    )
+    .await
+    {
+        Ok(Ok(_)) => ServiceHealth {
+            status: "available",
+            detail: "Database connection is healthy.",
+        },
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "database telemetry check failed");
+            ServiceHealth {
+                status: "unavailable",
+                detail: "Database connection is unavailable.",
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "database telemetry check timed out");
+            ServiceHealth {
+                status: "unavailable",
+                detail: "Database health check timed out.",
+            }
+        }
+    };
+
     Json(MetricsResponse {
         uptime_seconds: state.started_at.elapsed().as_secs(),
         telemetry: TelemetryStatus {
-            status: "not_configured",
-            detail: "Infrastructure and agent metric collection is not configured yet.",
+            status: "available",
+            detail: "API host CPU, memory, and storage metrics are available.",
+        },
+        host: HostMetrics {
+            cpu_usage_percent,
+            memory_used_bytes: system.used_memory(),
+            memory_total_bytes: system.total_memory(),
+            storage_used_bytes: storage_total_bytes.saturating_sub(storage_available_bytes),
+            storage_total_bytes,
+        },
+        services: TelemetryServices {
+            database,
+            event_bus: ServiceHealth {
+                status: "not_configured",
+                detail: "Event bus metrics are not configured.",
+            },
+            agent_runtime: ServiceHealth {
+                status: "not_configured",
+                detail: "Agent execution metrics are not configured.",
+            },
+            model_runtime: ServiceHealth {
+                status: "not_configured",
+                detail: "Model runtime metrics are not configured.",
+            },
         },
     })
 }
@@ -1199,13 +1296,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dashboard_routes_are_explicit_about_unconfigured_metrics_and_tools() {
+    async fn dashboard_routes_expose_host_metrics_and_unconfigured_tools() {
         let (metrics_status, metrics_body) = get_json("/api/metrics").await;
         let (tools_status, tools_body) = get_json("/api/toolchain").await;
 
         assert_eq!(metrics_status, 200);
         assert!(metrics_body["uptime_seconds"].is_number());
-        assert_eq!(metrics_body["telemetry"]["status"], "not_configured");
+        assert_eq!(metrics_body["telemetry"]["status"], "available");
+        assert!(
+            (0.0..=100.0).contains(&metrics_body["host"]["cpu_usage_percent"].as_f64().unwrap())
+        );
+        assert_eq!(
+            metrics_body["services"]["agent_runtime"]["status"],
+            "not_configured"
+        );
         assert_eq!(tools_status, 200);
         assert_eq!(tools_body["tools"].as_array().unwrap().len(), 9);
         assert!(tools_body["tools"]

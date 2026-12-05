@@ -19,9 +19,12 @@ be exposed to an untrusted network.
 
 - `GET /health/live` — process liveness.
 - `GET /health/ready` — returns `503` until PostgreSQL is reachable.
-- `GET /api/metrics`, `GET /api/toolchain` — dashboard contracts; infrastructure
-  telemetry is marked `not_configured`, and tool availability is marked
-  `not_checked`.
+- `GET /api/metrics` — process uptime, API-host CPU, memory, and mounted-storage
+  usage, plus PostgreSQL connectivity and event-bus, agent-runtime, and
+  model-runtime health. Service checks that are not integrated yet are explicitly
+  marked `not_configured`; host samples are measured when requested and are not
+  persisted.
+- `GET /api/toolchain` — dashboard tool availability is marked `not_checked`.
 - `GET /api/agents` — list registered agent profiles. The response is marked
   `registry_only`; this endpoint does not execute agents or report runtime
   activity.

@@ -102,6 +102,24 @@ export interface Metrics {
     status: string
     detail: string
   }
+  host: {
+    cpu_usage_percent: number
+    memory_used_bytes: number
+    memory_total_bytes: number
+    storage_used_bytes: number
+    storage_total_bytes: number
+  }
+  services: {
+    database: ServiceHealth
+    event_bus: ServiceHealth
+    agent_runtime: ServiceHealth
+    model_runtime: ServiceHealth
+  }
+}
+
+export interface ServiceHealth {
+  status: string
+  detail: string
 }
 
 export type AgentProfileStatus = 'planned' | 'ready' | 'paused'

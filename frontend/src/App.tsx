@@ -32,6 +32,7 @@ import { api } from './lib/api'
 import { AgentCenter } from './AgentCenter'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
+import { InfrastructureCenter } from './InfrastructureCenter'
 import { ReportCenter } from './ReportCenter'
 import type {
   AgentStatus,
@@ -381,11 +382,10 @@ function App() {
             <span>Toolchain</span>
             <span className="nav-soon">SOON</span>
           </button>
-          <button className="nav-item disabled flex items-center gap-3" disabled>
+          <a className="nav-item flex items-center gap-3" href="#infrastructure">
             <Activity size={17} />
             <span>Infrastructure</span>
-            <span className="nav-soon">SOON</span>
-          </button>
+          </a>
           <button className="nav-item disabled flex items-center gap-3" disabled>
             <Blocks size={17} />
             <span>Workflows</span>
@@ -867,8 +867,16 @@ function App() {
                     icon={<Activity size={15} />}
                     title="Telemetry"
                     detail={overview.metrics?.telemetry.detail ?? 'Waiting for API'}
-                    status={overview.metrics?.telemetry.status === 'not_configured' ? 'Not configured' : 'Unknown'}
-                    good={false}
+                    status={
+                      overview.metrics?.telemetry.status === 'available'
+                        ? 'Available'
+                        : overview.metrics?.telemetry.status === 'not_configured'
+                          ? 'Not configured'
+                          : overview.metrics?.telemetry.status === 'unavailable'
+                            ? 'Unavailable'
+                            : 'Unknown'
+                    }
+                    good={overview.metrics?.telemetry.status === 'available'}
                   />
                   <OperationRow
                     icon={<Bot size={15} />}
@@ -885,10 +893,10 @@ function App() {
                     good={false}
                   />
                 </div>
-                <button className="text-link flex items-center gap-2" type="button" disabled>
+                <a className="text-link flex items-center gap-2" href="#infrastructure">
                   View infrastructure details
                   <ArrowUpRight size={14} />
-                </button>
+                </a>
               </section>
 
               <section className="focus-card">
@@ -914,6 +922,7 @@ function App() {
           <KnowledgeCenter />
           <KnowledgeGraph />
           <ReportCenter />
+          <InfrastructureCenter />
 
           <footer className="page-footer">
             <span>D4RKF0RGE SECURITY RESEARCH</span>
