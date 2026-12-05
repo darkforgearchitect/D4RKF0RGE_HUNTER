@@ -1,0 +1,196 @@
+import type {
+  Agent,
+  AgentWriteInput,
+  AgentStatus,
+  KnowledgeItem,
+  KnowledgeItemFilters,
+  KnowledgeItemWriteInput,
+  KnowledgeRelation,
+  KnowledgeRelationFilters,
+  KnowledgeRelationWriteInput,
+  Metrics,
+  Platform,
+  Program,
+  ProgramFilters,
+  ProgramWriteInput,
+  Report,
+  ReportWriteInput,
+  Toolchain,
+  TreasuryEntry,
+  TreasuryEntryInput,
+  TreasuryOverview,
+} from '../types'
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init)
+  if (!response.ok) {
+    throw new Error(`Request failed (${response.status})`)
+  }
+  return response.json() as Promise<T>
+}
+
+function get<T>(path: string, signal?: AbortSignal) {
+  return request<T>(path, { signal })
+}
+
+export const api = {
+  programs(filters: ProgramFilters, signal?: AbortSignal) {
+    const params = new URLSearchParams({ limit: '50' })
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== '') params.set(key, String(value))
+    }
+    return get<Program[]>(`/api/programs?${params.toString()}`, signal)
+  },
+  createProgram(input: ProgramWriteInput) {
+    return request<Program>('/api/programs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateProgram(id: string, input: ProgramWriteInput) {
+    return request<Program>(`/api/programs/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteProgram(id: string) {
+    const response = await fetch(`/api/programs/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  reports(signal?: AbortSignal) {
+    return get<Report[]>('/api/reports', signal)
+  },
+  createReport(input: ReportWriteInput) {
+    return request<Report>('/api/reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateReport(id: string, input: ReportWriteInput) {
+    return request<Report>(`/api/reports/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteReport(id: string) {
+    const response = await fetch(`/api/reports/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  knowledgeItems(filters: KnowledgeItemFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams({ limit: String(filters.limit ?? 50) })
+    for (const [key, value] of Object.entries(filters)) {
+      if (key !== 'limit' && value !== undefined && value !== '') {
+        params.set(key, String(value))
+      }
+    }
+    return get<KnowledgeItem[]>(`/api/knowledge-items?${params.toString()}`, signal)
+  },
+  createKnowledgeItem(input: KnowledgeItemWriteInput) {
+    return request<KnowledgeItem>('/api/knowledge-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateKnowledgeItem(id: string, input: KnowledgeItemWriteInput) {
+    return request<KnowledgeItem>(`/api/knowledge-items/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteKnowledgeItem(id: string) {
+    const response = await fetch(`/api/knowledge-items/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  knowledgeRelations(filters: KnowledgeRelationFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams({ limit: String(filters.limit ?? 100) })
+    for (const [key, value] of Object.entries(filters)) {
+      if (key !== 'limit' && value !== undefined && value !== '') {
+        params.set(key, String(value))
+      }
+    }
+    return get<KnowledgeRelation[]>(`/api/knowledge-relations?${params.toString()}`, signal)
+  },
+  createKnowledgeRelation(input: KnowledgeRelationWriteInput) {
+    return request<KnowledgeRelation>('/api/knowledge-relations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteKnowledgeRelation(id: string) {
+    const response = await fetch(`/api/knowledge-relations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  platforms(signal?: AbortSignal) {
+    return get<Platform[]>('/api/platforms', signal)
+  },
+  metrics(signal?: AbortSignal) {
+    return get<Metrics>('/api/metrics', signal)
+  },
+  agents(signal?: AbortSignal) {
+    return get<AgentStatus>('/api/agents', signal)
+  },
+  createAgent(input: AgentWriteInput) {
+    return request<Agent>('/api/agents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateAgent(id: string, input: AgentWriteInput) {
+    return request<Agent>(`/api/agents/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteAgent(id: string) {
+    const response = await fetch(`/api/agents/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  toolchain(signal?: AbortSignal) {
+    return get<Toolchain>('/api/toolchain', signal)
+  },
+  treasury(signal?: AbortSignal) {
+    return get<TreasuryOverview>('/api/treasury', signal)
+  },
+  createTreasuryEntry(input: TreasuryEntryInput) {
+    return request<TreasuryEntry>('/api/treasury/entries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  reconcileTreasuryEntry(id: string) {
+    return request<TreasuryEntry>(
+      `/api/treasury/entries/${encodeURIComponent(id)}/reconcile`,
+      { method: 'POST' },
+    )
+  },
+}

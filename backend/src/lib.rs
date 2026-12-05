@@ -1,24 +1,39 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::{
-    extract::State,
+    extract::{Path, Query, State},
     http::StatusCode,
-    routing::get,
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
     Json, Router,
 };
-use serde::Serialize;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, PgPool};
+use sysinfo::{Disks, System};
 use tower_http::trace::TraceLayer;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct AppState {
     started_at: Instant,
+    pool: PgPool,
 }
 
-impl Default for AppState {
-    fn default() -> Self {
+impl AppState {
+    pub fn new(pool: PgPool) -> Self {
         Self {
             started_at: Instant::now(),
+            pool,
         }
+    }
+
+    #[cfg(test)]
+    fn test_state() -> Self {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://user:password@localhost/d4rkf0rge")
+            .expect("valid test database URL");
+        Self::new(pool)
     }
 }
 
@@ -27,8 +42,48 @@ pub fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
-        .route("/api/agents", get(agents))
+        .route("/api/agents", get(agents).post(create_agent))
+        .route(
+            "/api/agents/{id}",
+            get(get_agent).put(update_agent).delete(delete_agent),
+        )
         .route("/api/toolchain", get(toolchain))
+        .route("/api/programs", get(list_programs).post(create_program))
+        .route(
+            "/api/programs/{id}",
+            get(get_program).put(update_program).delete(delete_program),
+        )
+        .route("/api/reports", get(list_reports).post(create_report))
+        .route(
+            "/api/reports/{id}",
+            get(get_report).put(update_report).delete(delete_report),
+        )
+        .route("/api/treasury", get(treasury_overview))
+        .route("/api/treasury/entries", post(create_treasury_entry))
+        .route(
+            "/api/treasury/entries/{id}/reconcile",
+            post(reconcile_treasury_entry),
+        )
+        .route(
+            "/api/knowledge-items",
+            get(list_knowledge_items).post(create_knowledge_item),
+        )
+        .route(
+            "/api/knowledge-items/{id}",
+            get(get_knowledge_item)
+                .put(update_knowledge_item)
+                .delete(delete_knowledge_item),
+        )
+        .route(
+            "/api/knowledge-relations",
+            get(list_knowledge_relations).post(create_knowledge_relation),
+        )
+        .route(
+            "/api/knowledge-relations/{id}",
+            delete(delete_knowledge_relation),
+        )
+        .route("/api/platforms", get(list_platforms))
+        .route("/api/platforms/{id}", get(get_platform))
         .with_state(state)
         .layer(TraceLayer::new_for_http())
 }
@@ -42,14 +97,26 @@ async fn liveness() -> Json<HealthResponse> {
     Json(HealthResponse { status: "alive" })
 }
 
-async fn readiness() -> (StatusCode, Json<HealthResponse>) {
-    (StatusCode::OK, Json(HealthResponse { status: "ready" }))
+async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<HealthResponse>) {
+    let status = if sqlx::query("SELECT 1").execute(&state.pool).await.is_ok() {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    let label = if status.is_success() {
+        "ready"
+    } else {
+        "not_ready"
+    };
+    (status, Json(HealthResponse { status: label }))
 }
 
 #[derive(Serialize)]
 struct MetricsResponse {
     uptime_seconds: u64,
     telemetry: TelemetryStatus,
+    host: HostMetrics,
+    services: TelemetryServices,
 }
 
 #[derive(Serialize)]
@@ -58,27 +125,335 @@ struct TelemetryStatus {
     detail: &'static str,
 }
 
+#[derive(Serialize)]
+struct HostMetrics {
+    cpu_usage_percent: f32,
+    memory_used_bytes: u64,
+    memory_total_bytes: u64,
+    storage_used_bytes: u64,
+    storage_total_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct TelemetryServices {
+    database: ServiceHealth,
+    event_bus: ServiceHealth,
+    agent_runtime: ServiceHealth,
+    model_runtime: ServiceHealth,
+}
+
+#[derive(Serialize)]
+struct ServiceHealth {
+    status: &'static str,
+    detail: &'static str,
+}
+
 async fn metrics(State(state): State<AppState>) -> Json<MetricsResponse> {
+    let mut system = System::new();
+    system.refresh_memory();
+    system.refresh_cpu_all();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    system.refresh_cpu_all();
+
+    let disks = Disks::new_with_refreshed_list();
+    let (storage_total_bytes, storage_available_bytes) =
+        disks
+            .list()
+            .iter()
+            .fold((0_u64, 0_u64), |(total, available), disk| {
+                (
+                    total.saturating_add(disk.total_space()),
+                    available.saturating_add(disk.available_space()),
+                )
+            });
+    let cpu_usage = system.global_cpu_usage();
+    let cpu_usage_percent = if cpu_usage.is_finite() {
+        cpu_usage.clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let database = match tokio::time::timeout(
+        Duration::from_secs(1),
+        sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.pool),
+    )
+    .await
+    {
+        Ok(Ok(_)) => ServiceHealth {
+            status: "available",
+            detail: "Database connection is healthy.",
+        },
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "database telemetry check failed");
+            ServiceHealth {
+                status: "unavailable",
+                detail: "Database connection is unavailable.",
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "database telemetry check timed out");
+            ServiceHealth {
+                status: "unavailable",
+                detail: "Database health check timed out.",
+            }
+        }
+    };
+
     Json(MetricsResponse {
         uptime_seconds: state.started_at.elapsed().as_secs(),
         telemetry: TelemetryStatus {
-            status: "not_configured",
-            detail: "Infrastructure and agent metric collection is not configured yet.",
+            status: "available",
+            detail: "API host CPU, memory, and storage metrics are available.",
+        },
+        host: HostMetrics {
+            cpu_usage_percent,
+            memory_used_bytes: system.used_memory(),
+            memory_total_bytes: system.total_memory(),
+            storage_used_bytes: storage_total_bytes.saturating_sub(storage_available_bytes),
+            storage_total_bytes,
+        },
+        services: TelemetryServices {
+            database,
+            event_bus: ServiceHealth {
+                status: "not_configured",
+                detail: "Event bus metrics are not configured.",
+            },
+            agent_runtime: ServiceHealth {
+                status: "not_configured",
+                detail: "Agent execution metrics are not configured.",
+            },
+            model_runtime: ServiceHealth {
+                status: "not_configured",
+                detail: "Model runtime metrics are not configured.",
+            },
         },
     })
 }
 
+#[derive(Debug, FromRow, Serialize)]
+struct Agent {
+    id: Uuid,
+    name: String,
+    role: String,
+    description: String,
+    model: Option<String>,
+    status: String,
+    capabilities: sqlx::types::Json<Vec<String>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
 #[derive(Serialize)]
 struct AgentsResponse {
-    agents: Vec<&'static str>,
+    agents: Vec<Agent>,
     status: &'static str,
 }
 
-async fn agents() -> Json<AgentsResponse> {
-    Json(AgentsResponse {
-        agents: Vec::new(),
-        status: "not_configured",
-    })
+#[derive(Debug, Deserialize)]
+struct AgentInput {
+    name: String,
+    role: String,
+    description: String,
+    model: Option<String>,
+    status: Option<String>,
+    #[serde(default)]
+    capabilities: Vec<String>,
+}
+
+impl AgentInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let name = self.name.trim();
+        let role = self.role.trim();
+        if name.is_empty() || role.is_empty() {
+            return Err(ApiError::BadRequest(
+                "name and role must not be empty".to_owned(),
+            ));
+        }
+        if name.chars().count() > 100 {
+            return Err(ApiError::BadRequest(
+                "name must not exceed 100 characters".to_owned(),
+            ));
+        }
+        if role.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "role must not exceed 80 characters".to_owned(),
+            ));
+        }
+        if self.description.chars().count() > 4_000 {
+            return Err(ApiError::BadRequest(
+                "description must not exceed 4000 characters".to_owned(),
+            ));
+        }
+        if self
+            .model
+            .as_ref()
+            .is_some_and(|model| model.chars().count() > 120)
+        {
+            return Err(ApiError::BadRequest(
+                "model must not exceed 120 characters".to_owned(),
+            ));
+        }
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| !matches!(status.trim(), "planned" | "ready" | "paused"))
+        {
+            return Err(ApiError::BadRequest(
+                "status must be planned, ready, or paused".to_owned(),
+            ));
+        }
+
+        let mut capabilities = Vec::new();
+        for capability in self.capabilities {
+            let capability = capability.trim();
+            if capability.chars().count() > 40 {
+                return Err(ApiError::BadRequest(
+                    "capabilities must not exceed 40 characters each".to_owned(),
+                ));
+            }
+            if !capability.is_empty()
+                && !capabilities
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(capability))
+            {
+                capabilities.push(capability.to_owned());
+            }
+        }
+        if capabilities.len() > 20 {
+            return Err(ApiError::BadRequest(
+                "an agent may have at most 20 capabilities".to_owned(),
+            ));
+        }
+
+        Ok(Self {
+            name: name.to_owned(),
+            role: role.to_owned(),
+            description: self.description.trim().to_owned(),
+            model: self
+                .model
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            status: self.status.map(|value| value.trim().to_owned()),
+            capabilities,
+        })
+    }
+}
+
+async fn agents(State(state): State<AppState>) -> Result<Json<AgentsResponse>, ApiError> {
+    let agents = sqlx::query_as::<_, Agent>(
+        r#"
+        SELECT id, name, role, description, model, status, capabilities,
+               created_at, updated_at
+        FROM agents
+        ORDER BY lower(name), id
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(AgentsResponse {
+        agents,
+        status: "registry_only",
+    }))
+}
+
+async fn get_agent(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Agent>, ApiError> {
+    let agent = sqlx::query_as::<_, Agent>(
+        r#"
+        SELECT id, name, role, description, model, status, capabilities,
+               created_at, updated_at
+        FROM agents
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("agent"))?;
+    Ok(Json(agent))
+}
+
+async fn create_agent(
+    State(state): State<AppState>,
+    Json(input): Json<AgentInput>,
+) -> Result<(StatusCode, Json<Agent>), ApiError> {
+    let input = input.validate()?;
+    let agent = sqlx::query_as::<_, Agent>(
+        r#"
+        INSERT INTO agents (id, name, role, description, model, status, capabilities)
+        VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'planned'), $7)
+        ON CONFLICT (name) DO NOTHING
+        RETURNING id, name, role, description, model, status, capabilities,
+                  created_at, updated_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.name)
+    .bind(input.role)
+    .bind(input.description)
+    .bind(input.model)
+    .bind(input.status)
+    .bind(sqlx::types::Json(input.capabilities))
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::Conflict("agent name already exists"))?;
+    Ok((StatusCode::CREATED, Json(agent)))
+}
+
+async fn update_agent(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<AgentInput>,
+) -> Result<Json<Agent>, ApiError> {
+    let input = input.validate()?;
+    let agent = sqlx::query_as::<_, Agent>(
+        r#"
+        UPDATE agents
+        SET name = $2, role = $3, description = $4, model = $5,
+            status = COALESCE($6, status), capabilities = $7, updated_at = NOW()
+        WHERE id = $1
+          AND NOT EXISTS (SELECT 1 FROM agents WHERE name = $2 AND id <> $1)
+        RETURNING id, name, role, description, model, status, capabilities,
+                  created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(input.name)
+    .bind(input.role)
+    .bind(input.description)
+    .bind(input.model)
+    .bind(input.status)
+    .bind(sqlx::types::Json(input.capabilities))
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some(agent) = agent {
+        return Ok(Json(agent));
+    }
+
+    let exists =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)")
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?;
+    if !exists {
+        return Err(ApiError::NotFound("agent"));
+    }
+    Err(ApiError::Conflict("agent name already exists"))
+}
+
+async fn delete_agent(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM agents WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("agent"));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize)]
@@ -94,8 +469,7 @@ struct ToolStatus {
 
 async fn toolchain() -> Json<ToolchainResponse> {
     const TOOLS: &[&str] = &[
-        "forge", "cast", "slither", "echidna", "halmos", "medusa", "git", "python",
-        "ollama",
+        "forge", "cast", "slither", "echidna", "halmos", "medusa", "git", "python", "ollama",
     ];
 
     Json(ToolchainResponse {
@@ -109,17 +483,1080 @@ async fn toolchain() -> Json<ToolchainResponse> {
     })
 }
 
+#[derive(Debug, FromRow, Serialize)]
+struct Platform {
+    id: Uuid,
+    name: String,
+    website: Option<String>,
+    status: String,
+}
+
+async fn list_platforms(State(state): State<AppState>) -> Result<Json<Vec<Platform>>, ApiError> {
+    let platforms = sqlx::query_as::<_, Platform>(
+        "SELECT id, name, website, status FROM platforms ORDER BY name, id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(platforms))
+}
+
+async fn get_platform(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Platform>, ApiError> {
+    let platform = sqlx::query_as::<_, Platform>(
+        "SELECT id, name, website, status FROM platforms WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("platform"))?;
+    Ok(Json(platform))
+}
+
+#[derive(Clone, Debug, Deserialize, FromRow, Serialize)]
+struct Program {
+    id: Uuid,
+    name: String,
+    platform: String,
+    category: String,
+    reward_max: Option<i32>,
+    visibility: Option<String>,
+    status: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProgramInput {
+    name: String,
+    platform: String,
+    category: String,
+    reward_max: Option<i32>,
+    visibility: Option<String>,
+    status: Option<String>,
+}
+
+impl ProgramInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        if self.name.trim().is_empty()
+            || self.platform.trim().is_empty()
+            || self.category.trim().is_empty()
+        {
+            return Err(ApiError::BadRequest(
+                "name, platform, and category must not be empty".to_owned(),
+            ));
+        }
+        if self.reward_max.is_some_and(|reward| reward < 0) {
+            return Err(ApiError::BadRequest(
+                "reward_max must be zero or greater".to_owned(),
+            ));
+        }
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.trim().is_empty())
+            || self
+                .visibility
+                .as_ref()
+                .is_some_and(|visibility| visibility.trim().is_empty())
+        {
+            return Err(ApiError::BadRequest(
+                "status and visibility must not be empty when provided".to_owned(),
+            ));
+        }
+        Ok(Self {
+            name: self.name.trim().to_owned(),
+            platform: self.platform.trim().to_owned(),
+            category: self.category.trim().to_owned(),
+            visibility: self.visibility.map(|value| value.trim().to_owned()),
+            status: self.status.map(|value| value.trim().to_owned()),
+            ..self
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ProgramFilters {
+    q: Option<String>,
+    platform: Option<String>,
+    category: Option<String>,
+    visibility: Option<String>,
+    status: Option<String>,
+    min_reward: Option<i32>,
+    max_reward: Option<i32>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+impl ProgramFilters {
+    fn validate(self) -> Result<Self, ApiError> {
+        if self.min_reward.is_some_and(|value| value < 0)
+            || self.max_reward.is_some_and(|value| value < 0)
+        {
+            return Err(ApiError::BadRequest(
+                "reward filters must be zero or greater".to_owned(),
+            ));
+        }
+        if matches!((self.min_reward, self.max_reward), (Some(min), Some(max)) if min > max) {
+            return Err(ApiError::BadRequest(
+                "min_reward must not exceed max_reward".to_owned(),
+            ));
+        }
+        let limit = self.limit.unwrap_or(50);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=100).contains(&limit) || offset < 0 {
+            return Err(ApiError::BadRequest(
+                "limit must be between 1 and 100 and offset must be zero or greater".to_owned(),
+            ));
+        }
+        Ok(Self {
+            limit: Some(limit),
+            offset: Some(offset),
+            ..self
+        })
+    }
+}
+
+async fn list_programs(
+    State(state): State<AppState>,
+    Query(filters): Query<ProgramFilters>,
+) -> Result<Json<Vec<Program>>, ApiError> {
+    let filters = filters.validate()?;
+    let programs = sqlx::query_as::<_, Program>(
+        r#"
+        SELECT id, name, platform, category, reward_max, visibility, status, created_at, updated_at
+        FROM programs
+        WHERE ($1::text IS NULL OR name ILIKE '%' || $1 || '%')
+          AND ($2::text IS NULL OR platform = $2)
+          AND ($3::text IS NULL OR category = $3)
+          AND ($4::text IS NULL OR visibility = $4)
+          AND ($5::text IS NULL OR status = $5)
+          AND ($6::integer IS NULL OR reward_max >= $6)
+          AND ($7::integer IS NULL OR reward_max <= $7)
+        ORDER BY name, id
+        LIMIT $8 OFFSET $9
+        "#,
+    )
+    .bind(filters.q)
+    .bind(filters.platform)
+    .bind(filters.category)
+    .bind(filters.visibility)
+    .bind(filters.status)
+    .bind(filters.min_reward)
+    .bind(filters.max_reward)
+    .bind(filters.limit)
+    .bind(filters.offset)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(programs))
+}
+
+async fn get_program(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Program>, ApiError> {
+    let program = sqlx::query_as::<_, Program>(
+        "SELECT id, name, platform, category, reward_max, visibility, status, created_at, updated_at FROM programs WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("program"))?;
+    Ok(Json(program))
+}
+
+async fn create_program(
+    State(state): State<AppState>,
+    Json(input): Json<ProgramInput>,
+) -> Result<(StatusCode, Json<Program>), ApiError> {
+    let input = input.validate()?;
+    let program = sqlx::query_as::<_, Program>(
+        r#"
+        INSERT INTO programs (id, name, platform, category, reward_max, visibility, status)
+        VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'active'))
+        RETURNING id, name, platform, category, reward_max, visibility, status, created_at, updated_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.name)
+    .bind(input.platform)
+    .bind(input.category)
+    .bind(input.reward_max)
+    .bind(input.visibility)
+    .bind(input.status)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((StatusCode::CREATED, Json(program)))
+}
+
+async fn update_program(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<ProgramInput>,
+) -> Result<Json<Program>, ApiError> {
+    let input = input.validate()?;
+    let program = sqlx::query_as::<_, Program>(
+        r#"
+        UPDATE programs
+        SET name = $2, platform = $3, category = $4, reward_max = $5,
+            visibility = $6, status = COALESCE($7, status), updated_at = NOW()
+        WHERE id = $1
+        RETURNING id, name, platform, category, reward_max, visibility, status, created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(input.name)
+    .bind(input.platform)
+    .bind(input.category)
+    .bind(input.reward_max)
+    .bind(input.visibility)
+    .bind(input.status)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("program"))?;
+    Ok(Json(program))
+}
+
+async fn delete_program(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM programs WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("program"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct Report {
+    id: Uuid,
+    title: String,
+    body: String,
+    status: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReportInput {
+    title: String,
+    body: String,
+    status: Option<String>,
+}
+
+impl ReportInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err(ApiError::BadRequest("title must not be empty".to_owned()));
+        }
+        if title.chars().count() > 200 {
+            return Err(ApiError::BadRequest(
+                "title must not exceed 200 characters".to_owned(),
+            ));
+        }
+        if self.body.chars().count() > 500_000 {
+            return Err(ApiError::BadRequest(
+                "body must not exceed 500000 characters".to_owned(),
+            ));
+        }
+        let status = self.status.map(|value| value.trim().to_owned());
+        if status
+            .as_deref()
+            .is_some_and(|value| !matches!(value, "draft" | "in_review" | "approved" | "archived"))
+        {
+            return Err(ApiError::BadRequest(
+                "status must be draft, in_review, approved, or archived".to_owned(),
+            ));
+        }
+        Ok(Self {
+            title: title.to_owned(),
+            status,
+            ..self
+        })
+    }
+}
+
+async fn list_reports(State(state): State<AppState>) -> Result<Json<Vec<Report>>, ApiError> {
+    let reports = sqlx::query_as::<_, Report>(
+        "SELECT id, title, body, status, created_at, updated_at FROM reports ORDER BY updated_at DESC, id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(reports))
+}
+
+async fn get_report(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Report>, ApiError> {
+    let report = sqlx::query_as::<_, Report>(
+        "SELECT id, title, body, status, created_at, updated_at FROM reports WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("report"))?;
+    Ok(Json(report))
+}
+
+async fn create_report(
+    State(state): State<AppState>,
+    Json(input): Json<ReportInput>,
+) -> Result<(StatusCode, Json<Report>), ApiError> {
+    let input = input.validate()?;
+    let report = sqlx::query_as::<_, Report>(
+        r#"
+        INSERT INTO reports (id, title, body, status)
+        VALUES ($1, $2, $3, COALESCE($4, 'draft'))
+        RETURNING id, title, body, status, created_at, updated_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.title)
+    .bind(input.body)
+    .bind(input.status)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((StatusCode::CREATED, Json(report)))
+}
+
+async fn update_report(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<ReportInput>,
+) -> Result<Json<Report>, ApiError> {
+    let input = input.validate()?;
+    let report = sqlx::query_as::<_, Report>(
+        r#"
+        UPDATE reports
+        SET title = $2, body = $3, status = COALESCE($4, status), updated_at = NOW()
+        WHERE id = $1
+        RETURNING id, title, body, status, created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(input.title)
+    .bind(input.body)
+    .bind(input.status)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("report"))?;
+    Ok(Json(report))
+}
+
+async fn delete_report(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM reports WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("report"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct TreasuryEntry {
+    id: Uuid,
+    entry_date: NaiveDate,
+    direction: String,
+    amount: String,
+    currency: String,
+    category: String,
+    reference: Option<String>,
+    memo: Option<String>,
+    reconciliation_status: String,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct TreasuryTotal {
+    currency: String,
+    income: String,
+    expense: String,
+    net: String,
+    pending_entries: i64,
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct TreasuryAuditEvent {
+    id: Uuid,
+    entry_id: Uuid,
+    action: String,
+    details: sqlx::types::Json<serde_json::Value>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+struct TreasuryOverview {
+    entries: Vec<TreasuryEntry>,
+    totals: Vec<TreasuryTotal>,
+    audit_events: Vec<TreasuryAuditEvent>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TreasuryEntryInput {
+    entry_date: String,
+    direction: String,
+    amount: String,
+    currency: String,
+    category: String,
+    reference: Option<String>,
+    memo: Option<String>,
+}
+
+impl TreasuryEntryInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let entry_date =
+            NaiveDate::parse_from_str(self.entry_date.trim(), "%Y-%m-%d").map_err(|_| {
+                ApiError::BadRequest("entry_date must use YYYY-MM-DD format".to_owned())
+            })?;
+        let direction = self.direction.trim();
+        if !matches!(direction, "income" | "expense") {
+            return Err(ApiError::BadRequest(
+                "direction must be income or expense".to_owned(),
+            ));
+        }
+
+        let amount = normalize_treasury_amount(&self.amount).ok_or_else(|| {
+            ApiError::BadRequest(
+                "amount must be positive and have no more than two decimal places".to_owned(),
+            )
+        })?;
+        let currency = self.currency.trim().to_ascii_uppercase();
+        if currency.len() != 3 || !currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
+            return Err(ApiError::BadRequest(
+                "currency must be a three-letter code".to_owned(),
+            ));
+        }
+
+        let category = self.category.trim();
+        if category.is_empty() || category.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "category must be between 1 and 80 characters".to_owned(),
+            ));
+        }
+        let reference = normalize_optional_text(self.reference, 120, "reference")?;
+        let memo = normalize_optional_text(self.memo, 4000, "memo")?;
+
+        Ok(Self {
+            entry_date: entry_date.to_string(),
+            direction: direction.to_owned(),
+            amount,
+            currency,
+            category: category.to_owned(),
+            reference,
+            memo,
+        })
+    }
+}
+
+fn normalize_treasury_amount(value: &str) -> Option<String> {
+    let value = value.trim();
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    if whole.is_empty()
+        || whole.len() > 16
+        || fraction.len() > 2
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let fraction = format!("{fraction:0<2}");
+    if whole == "0" && fraction == "00" {
+        return None;
+    }
+    Some(format!("{whole}.{fraction}"))
+}
+
+fn normalize_optional_text(
+    value: Option<String>,
+    max_length: usize,
+    field: &'static str,
+) -> Result<Option<String>, ApiError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    if value.chars().count() > max_length {
+        return Err(ApiError::BadRequest(format!(
+            "{field} must not exceed {max_length} characters"
+        )));
+    }
+    Ok((!value.is_empty()).then(|| value.to_owned()))
+}
+
+fn treasury_audit_details(entry: &TreasuryEntry) -> serde_json::Value {
+    serde_json::json!({
+        "entry_date": entry.entry_date,
+        "direction": entry.direction,
+        "amount": entry.amount,
+        "currency": entry.currency,
+        "category": entry.category,
+        "reconciliation_status": entry.reconciliation_status,
+    })
+}
+
+async fn treasury_overview(
+    State(state): State<AppState>,
+) -> Result<Json<TreasuryOverview>, ApiError> {
+    let entries = sqlx::query_as::<_, TreasuryEntry>(
+        r#"
+        SELECT id, entry_date, direction, amount::text AS amount, currency::text AS currency,
+               category, reference, memo, reconciliation_status, created_at
+        FROM treasury_entries
+        ORDER BY entry_date DESC, created_at DESC, id
+        LIMIT 100
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let totals = sqlx::query_as::<_, TreasuryTotal>(
+        r#"
+        SELECT currency::text AS currency,
+               COALESCE(SUM(amount) FILTER (WHERE direction = 'income'), 0)::text AS income,
+               COALESCE(SUM(amount) FILTER (WHERE direction = 'expense'), 0)::text AS expense,
+               (
+                   COALESCE(SUM(amount) FILTER (WHERE direction = 'income'), 0)
+                   - COALESCE(SUM(amount) FILTER (WHERE direction = 'expense'), 0)
+               )::text AS net,
+               COUNT(*) FILTER (WHERE reconciliation_status = 'pending') AS pending_entries
+        FROM treasury_entries
+        GROUP BY currency
+        ORDER BY currency
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let audit_events = sqlx::query_as::<_, TreasuryAuditEvent>(
+        r#"
+        SELECT id, entry_id, action, details, created_at
+        FROM treasury_audit_events
+        ORDER BY created_at DESC, id
+        LIMIT 50
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(TreasuryOverview {
+        entries,
+        totals,
+        audit_events,
+    }))
+}
+
+async fn create_treasury_entry(
+    State(state): State<AppState>,
+    Json(input): Json<TreasuryEntryInput>,
+) -> Result<(StatusCode, Json<TreasuryEntry>), ApiError> {
+    let input = input.validate()?;
+    let entry_date = NaiveDate::parse_from_str(&input.entry_date, "%Y-%m-%d")
+        .map_err(|_| ApiError::BadRequest("entry_date must use YYYY-MM-DD format".to_owned()))?;
+    let mut transaction = state.pool.begin().await?;
+    let entry = sqlx::query_as::<_, TreasuryEntry>(
+        r#"
+        INSERT INTO treasury_entries
+            (id, entry_date, direction, amount, currency, category, reference, memo)
+        VALUES ($1, $2, $3, $4::numeric, $5, $6, $7, $8)
+        RETURNING id, entry_date, direction, amount::text AS amount, currency::text AS currency,
+                  category, reference, memo, reconciliation_status, created_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(entry_date)
+    .bind(&input.direction)
+    .bind(&input.amount)
+    .bind(&input.currency)
+    .bind(&input.category)
+    .bind(&input.reference)
+    .bind(&input.memo)
+    .fetch_one(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO treasury_audit_events (id, entry_id, action, details) VALUES ($1, $2, 'created', $3)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(entry.id)
+    .bind(sqlx::types::Json(treasury_audit_details(&entry)))
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+async fn reconcile_treasury_entry(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<TreasuryEntry>, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    let entry = sqlx::query_as::<_, TreasuryEntry>(
+        r#"
+        UPDATE treasury_entries
+        SET reconciliation_status = 'reconciled'
+        WHERE id = $1 AND reconciliation_status = 'pending'
+        RETURNING id, entry_date, direction, amount::text AS amount, currency::text AS currency,
+                  category, reference, memo, reconciliation_status, created_at
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(entry) = entry else {
+        let status = sqlx::query_scalar::<_, String>(
+            "SELECT reconciliation_status FROM treasury_entries WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        return Err(if status.is_some() {
+            ApiError::Conflict("treasury entry is already reconciled")
+        } else {
+            ApiError::NotFound("treasury entry")
+        });
+    };
+
+    sqlx::query(
+        "INSERT INTO treasury_audit_events (id, entry_id, action, details) VALUES ($1, $2, 'reconciled', $3)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(entry.id)
+    .bind(sqlx::types::Json(treasury_audit_details(&entry)))
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok(Json(entry))
+}
+
+#[derive(Debug, FromRow, Serialize)]
+struct KnowledgeItem {
+    id: Uuid,
+    title: Option<String>,
+    summary: Option<String>,
+    category: Option<String>,
+    tags: sqlx::types::Json<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeItemInput {
+    title: String,
+    summary: Option<String>,
+    category: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+impl KnowledgeItemInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err(ApiError::BadRequest("title must not be empty".to_owned()));
+        }
+        if title.chars().count() > 200 {
+            return Err(ApiError::BadRequest(
+                "title must not exceed 200 characters".to_owned(),
+            ));
+        }
+        if self
+            .summary
+            .as_ref()
+            .is_some_and(|summary| summary.chars().count() > 20_000)
+        {
+            return Err(ApiError::BadRequest(
+                "summary must not exceed 20000 characters".to_owned(),
+            ));
+        }
+        if self
+            .category
+            .as_ref()
+            .is_some_and(|category| category.chars().count() > 80)
+        {
+            return Err(ApiError::BadRequest(
+                "category must not exceed 80 characters".to_owned(),
+            ));
+        }
+
+        let mut tags = Vec::new();
+        for tag in self.tags {
+            let tag = tag.trim();
+            if tag.chars().count() > 40 {
+                return Err(ApiError::BadRequest(
+                    "tags must not exceed 40 characters each".to_owned(),
+                ));
+            }
+            if !tag.is_empty()
+                && !tags
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(tag))
+            {
+                tags.push(tag.to_owned());
+            }
+        }
+        if tags.len() > 20 {
+            return Err(ApiError::BadRequest(
+                "a knowledge item may have at most 20 tags".to_owned(),
+            ));
+        }
+
+        Ok(Self {
+            title: title.to_owned(),
+            summary: self
+                .summary
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            category: self
+                .category
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            tags,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeFilters {
+    q: Option<String>,
+    category: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+impl KnowledgeFilters {
+    fn validate(self) -> Result<Self, ApiError> {
+        let limit = self.limit.unwrap_or(50);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=100).contains(&limit) || offset < 0 {
+            return Err(ApiError::BadRequest(
+                "limit must be between 1 and 100 and offset must be zero or greater".to_owned(),
+            ));
+        }
+        Ok(Self {
+            q: self
+                .q
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            category: self
+                .category
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            limit: Some(limit),
+            offset: Some(offset),
+        })
+    }
+}
+
+async fn list_knowledge_items(
+    State(state): State<AppState>,
+    Query(filters): Query<KnowledgeFilters>,
+) -> Result<Json<Vec<KnowledgeItem>>, ApiError> {
+    let filters = filters.validate()?;
+    let items = sqlx::query_as::<_, KnowledgeItem>(
+        r#"
+        SELECT id, title, summary, category, tags
+        FROM knowledge_items
+        WHERE ($1::text IS NULL OR COALESCE(title, '') ILIKE '%' || $1 || '%'
+            OR COALESCE(summary, '') ILIKE '%' || $1 || '%'
+            OR tags::text ILIKE '%' || $1 || '%')
+          AND ($2::text IS NULL OR category = $2)
+        ORDER BY title NULLS LAST, id
+        LIMIT $3 OFFSET $4
+        "#,
+    )
+    .bind(filters.q)
+    .bind(filters.category)
+    .bind(filters.limit)
+    .bind(filters.offset)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(items))
+}
+
+async fn get_knowledge_item(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<KnowledgeItem>, ApiError> {
+    let item = sqlx::query_as::<_, KnowledgeItem>(
+        "SELECT id, title, summary, category, tags FROM knowledge_items WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("knowledge item"))?;
+    Ok(Json(item))
+}
+
+async fn create_knowledge_item(
+    State(state): State<AppState>,
+    Json(input): Json<KnowledgeItemInput>,
+) -> Result<(StatusCode, Json<KnowledgeItem>), ApiError> {
+    let input = input.validate()?;
+    let item = sqlx::query_as::<_, KnowledgeItem>(
+        r#"
+        INSERT INTO knowledge_items (id, title, summary, category, tags)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id, title, summary, category, tags
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.title)
+    .bind(input.summary)
+    .bind(input.category)
+    .bind(sqlx::types::Json(input.tags))
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
+async fn update_knowledge_item(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<KnowledgeItemInput>,
+) -> Result<Json<KnowledgeItem>, ApiError> {
+    let input = input.validate()?;
+    let item = sqlx::query_as::<_, KnowledgeItem>(
+        r#"
+        UPDATE knowledge_items
+        SET title = $2, summary = $3, category = $4, tags = $5
+        WHERE id = $1
+        RETURNING id, title, summary, category, tags
+        "#,
+    )
+    .bind(id)
+    .bind(input.title)
+    .bind(input.summary)
+    .bind(input.category)
+    .bind(sqlx::types::Json(input.tags))
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("knowledge item"))?;
+    Ok(Json(item))
+}
+
+async fn delete_knowledge_item(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM knowledge_items WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("knowledge item"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, FromRow, Serialize)]
+struct KnowledgeRelation {
+    id: Uuid,
+    source_id: Uuid,
+    source_title: Option<String>,
+    target_id: Uuid,
+    target_title: Option<String>,
+    relation: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeRelationInput {
+    source_id: Uuid,
+    target_id: Uuid,
+    relation: String,
+}
+
+impl KnowledgeRelationInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let relation = self.relation.trim();
+        if self.source_id == self.target_id {
+            return Err(ApiError::BadRequest(
+                "a knowledge item cannot be related to itself".to_owned(),
+            ));
+        }
+        if relation.is_empty() {
+            return Err(ApiError::BadRequest(
+                "relation must not be empty".to_owned(),
+            ));
+        }
+        if relation.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "relation must not exceed 80 characters".to_owned(),
+            ));
+        }
+        Ok(Self {
+            source_id: self.source_id,
+            target_id: self.target_id,
+            relation: relation.to_owned(),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeRelationFilters {
+    item_id: Option<Uuid>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+impl KnowledgeRelationFilters {
+    fn validate(self) -> Result<Self, ApiError> {
+        let limit = self.limit.unwrap_or(100);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=200).contains(&limit) || offset < 0 {
+            return Err(ApiError::BadRequest(
+                "limit must be between 1 and 200 and offset must be zero or greater".to_owned(),
+            ));
+        }
+        Ok(Self {
+            item_id: self.item_id,
+            limit: Some(limit),
+            offset: Some(offset),
+        })
+    }
+}
+
+async fn list_knowledge_relations(
+    State(state): State<AppState>,
+    Query(filters): Query<KnowledgeRelationFilters>,
+) -> Result<Json<Vec<KnowledgeRelation>>, ApiError> {
+    let filters = filters.validate()?;
+    let relations = sqlx::query_as::<_, KnowledgeRelation>(
+        r#"
+        SELECT rel.id, rel.source_id, source.title AS source_title,
+               rel.target_id, target.title AS target_title, rel.relation
+        FROM knowledge_relations AS rel
+        JOIN knowledge_items AS source ON source.id = rel.source_id
+        JOIN knowledge_items AS target ON target.id = rel.target_id
+        WHERE ($1::uuid IS NULL OR rel.source_id = $1 OR rel.target_id = $1)
+        ORDER BY lower(source.title), lower(target.title), rel.relation, rel.id
+        LIMIT $2 OFFSET $3
+        "#,
+    )
+    .bind(filters.item_id)
+    .bind(filters.limit)
+    .bind(filters.offset)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(relations))
+}
+
+async fn create_knowledge_relation(
+    State(state): State<AppState>,
+    Json(input): Json<KnowledgeRelationInput>,
+) -> Result<(StatusCode, Json<KnowledgeRelation>), ApiError> {
+    let input = input.validate()?;
+    let endpoint_exists = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (SELECT 1 FROM knowledge_items WHERE id = $1)
+           AND EXISTS (SELECT 1 FROM knowledge_items WHERE id = $2)
+        "#,
+    )
+    .bind(input.source_id)
+    .bind(input.target_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if !endpoint_exists {
+        return Err(ApiError::NotFound("knowledge item"));
+    }
+
+    let relation = sqlx::query_as::<_, KnowledgeRelation>(
+        r#"
+        WITH inserted AS (
+            INSERT INTO knowledge_relations (id, source_id, target_id, relation)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (source_id, target_id, relation) DO NOTHING
+            RETURNING id, source_id, target_id, relation
+        )
+        SELECT inserted.id, inserted.source_id, source.title AS source_title,
+               inserted.target_id, target.title AS target_title, inserted.relation
+        FROM inserted
+        JOIN knowledge_items AS source ON source.id = inserted.source_id
+        JOIN knowledge_items AS target ON target.id = inserted.target_id
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.source_id)
+    .bind(input.target_id)
+    .bind(input.relation)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::Conflict("knowledge relationship already exists"))?;
+    Ok((StatusCode::CREATED, Json(relation)))
+}
+
+async fn delete_knowledge_relation(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM knowledge_relations WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("knowledge relationship"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug)]
+enum ApiError {
+    BadRequest(String),
+    Conflict(&'static str),
+    NotFound(&'static str),
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            Self::Conflict(message) => (StatusCode::CONFLICT, message.to_owned()),
+            Self::NotFound(resource) => (StatusCode::NOT_FOUND, format!("{resource} not found")),
+            Self::Database(error) => {
+                tracing::error!(%error, "database request failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "database request failed".to_owned(),
+                )
+            }
+        };
+        (status, Json(serde_json::json!({ "error": message }))).into_response()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt;
     use serde_json::Value;
     use tower::ServiceExt;
+    use uuid::Uuid;
 
-    use super::{app, AppState};
+    use super::{
+        app, AgentInput, AppState, KnowledgeFilters, KnowledgeItemInput, KnowledgeRelationFilters,
+        KnowledgeRelationInput, ProgramFilters, ProgramInput, ReportInput, TreasuryEntryInput,
+    };
 
     async fn get_json(path: &str) -> (u16, Value) {
-        let response = app(AppState::default())
+        let response = app(AppState::test_state())
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -129,28 +1566,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_routes_report_service_state() {
-        let (live_status, live_body) = get_json("/health/live").await;
-        let (ready_status, ready_body) = get_json("/health/ready").await;
-
-        assert_eq!(live_status, 200);
-        assert_eq!(live_body["status"], "alive");
-        assert_eq!(ready_status, 200);
-        assert_eq!(ready_body["status"], "ready");
+    async fn liveness_route_reports_service_state() {
+        let (status, body) = get_json("/health/live").await;
+        assert_eq!(status, 200);
+        assert_eq!(body["status"], "alive");
     }
 
     #[tokio::test]
-    async fn dashboard_routes_are_explicit_about_unconfigured_services() {
+    async fn program_list_rejects_out_of_range_pagination() {
+        let (status, body) = get_json("/api/programs?limit=101").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("limit"));
+    }
+
+    #[tokio::test]
+    async fn dashboard_routes_expose_host_metrics_and_unconfigured_tools() {
         let (metrics_status, metrics_body) = get_json("/api/metrics").await;
-        let (agents_status, agents_body) = get_json("/api/agents").await;
         let (tools_status, tools_body) = get_json("/api/toolchain").await;
 
         assert_eq!(metrics_status, 200);
         assert!(metrics_body["uptime_seconds"].is_number());
-        assert_eq!(metrics_body["telemetry"]["status"], "not_configured");
-        assert_eq!(agents_status, 200);
-        assert_eq!(agents_body["agents"].as_array().unwrap().len(), 0);
-        assert_eq!(agents_body["status"], "not_configured");
+        assert_eq!(metrics_body["telemetry"]["status"], "available");
+        assert!(
+            (0.0..=100.0).contains(&metrics_body["host"]["cpu_usage_percent"].as_f64().unwrap())
+        );
+        assert_eq!(
+            metrics_body["services"]["agent_runtime"]["status"],
+            "not_configured"
+        );
         assert_eq!(tools_status, 200);
         assert_eq!(tools_body["tools"].as_array().unwrap().len(), 9);
         assert!(tools_body["tools"]
@@ -158,5 +1601,324 @@ mod tests {
             .unwrap()
             .iter()
             .all(|tool| tool["status"] == "not_checked"));
+    }
+
+    #[test]
+    fn program_input_rejects_empty_required_fields_and_negative_rewards() {
+        let input = ProgramInput {
+            name: " ".to_owned(),
+            platform: "HackerOne".to_owned(),
+            category: "Web".to_owned(),
+            reward_max: None,
+            visibility: None,
+            status: None,
+        };
+        assert!(input.validate().is_err());
+
+        let input = ProgramInput {
+            name: "Example".to_owned(),
+            platform: "HackerOne".to_owned(),
+            category: "Web".to_owned(),
+            reward_max: Some(-1),
+            visibility: None,
+            status: None,
+        };
+        assert!(input.validate().is_err());
+    }
+
+    #[test]
+    fn program_filters_apply_safe_pagination_defaults_and_validate_ranges() {
+        let filters = ProgramFilters {
+            q: None,
+            platform: None,
+            category: None,
+            visibility: None,
+            status: None,
+            min_reward: None,
+            max_reward: None,
+            limit: None,
+            offset: None,
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(filters.limit, Some(50));
+        assert_eq!(filters.offset, Some(0));
+
+        let filters = ProgramFilters {
+            min_reward: Some(20),
+            max_reward: Some(10),
+            q: None,
+            platform: None,
+            category: None,
+            visibility: None,
+            status: None,
+            limit: None,
+            offset: None,
+        };
+        assert!(filters.validate().is_err());
+    }
+
+    #[test]
+    fn treasury_input_normalizes_amount_currency_and_optional_fields() {
+        let input_for = |amount: &str, currency: &str| TreasuryEntryInput {
+            entry_date: "2026-12-05".to_owned(),
+            direction: "income".to_owned(),
+            amount: amount.to_owned(),
+            currency: currency.to_owned(),
+            category: "  Bounty  ".to_owned(),
+            reference: Some("  ".to_owned()),
+            memo: Some("  Quarterly reward  ".to_owned()),
+        };
+        let input = input_for("00012.5", "usd").validate().unwrap();
+        assert_eq!(input.amount, "12.50");
+        assert_eq!(input.currency, "USD");
+        assert_eq!(input.category, "Bounty");
+        assert_eq!(input.reference, None);
+        assert_eq!(input.memo.as_deref(), Some("Quarterly reward"));
+
+        for amount in ["0", "-1", "1.234", "1e3", "10000000000000000.00"] {
+            assert!(input_for(amount, "USD").validate().is_err(), "{amount}");
+        }
+    }
+
+    #[test]
+    fn report_input_enforces_title_body_and_status_limits() {
+        let input = ReportInput {
+            title: "  ".to_owned(),
+            body: String::new(),
+            status: Some("draft".to_owned()),
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "x".repeat(201),
+            body: String::new(),
+            status: None,
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "Valid title".to_owned(),
+            body: "x".repeat(500_001),
+            status: None,
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "Finding summary".to_owned(),
+            body: String::new(),
+            status: Some("published".to_owned()),
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "x".repeat(200),
+            body: "x".repeat(500_000),
+            status: None,
+        };
+        assert!(input.validate().is_ok());
+
+        let input = ReportInput {
+            title: "  Finding summary  ".to_owned(),
+            body: "## Summary".to_owned(),
+            status: Some("in_review".to_owned()),
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.title, "Finding summary");
+        assert_eq!(input.status.as_deref(), Some("in_review"));
+    }
+
+    #[test]
+    fn knowledge_item_input_validates_and_normalizes_fields() {
+        let input = KnowledgeItemInput {
+            title: " ".to_owned(),
+            summary: None,
+            category: None,
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "x".repeat(201),
+            summary: None,
+            category: None,
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: Some("x".repeat(20_001)),
+            category: None,
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: None,
+            category: Some("x".repeat(81)),
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let too_many_tags = (0..21).map(|index| format!("tag-{index}")).collect();
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: None,
+            category: None,
+            tags: too_many_tags,
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: None,
+            category: None,
+            tags: vec!["x".repeat(41)],
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "  Reusable pattern  ".to_owned(),
+            summary: Some("  Keep this close.  ".to_owned()),
+            category: Some("  Testing  ".to_owned()),
+            tags: vec![" Rust ".to_owned(), "rust".to_owned(), String::new()],
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.title, "Reusable pattern");
+        assert_eq!(input.summary.as_deref(), Some("Keep this close."));
+        assert_eq!(input.category.as_deref(), Some("Testing"));
+        assert_eq!(input.tags, vec!["Rust"]);
+    }
+
+    #[test]
+    fn knowledge_filters_validate_pagination_and_trim_search() {
+        let filters = KnowledgeFilters {
+            q: Some("  pattern  ".to_owned()),
+            category: None,
+            limit: None,
+            offset: None,
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(filters.q.as_deref(), Some("pattern"));
+        assert_eq!(filters.limit, Some(50));
+        assert_eq!(filters.offset, Some(0));
+
+        let filters = KnowledgeFilters {
+            q: None,
+            category: None,
+            limit: Some(101),
+            offset: None,
+        };
+        assert!(filters.validate().is_err());
+    }
+
+    #[test]
+    fn knowledge_relation_input_rejects_self_links_and_normalizes_labels() {
+        let id = Uuid::new_v4();
+        let input = KnowledgeRelationInput {
+            source_id: id,
+            target_id: id,
+            relation: "supports".to_owned(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeRelationInput {
+            source_id: Uuid::new_v4(),
+            target_id: Uuid::new_v4(),
+            relation: " ".to_owned(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeRelationInput {
+            source_id: Uuid::new_v4(),
+            target_id: Uuid::new_v4(),
+            relation: "x".repeat(81),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeRelationInput {
+            source_id: Uuid::new_v4(),
+            target_id: Uuid::new_v4(),
+            relation: "  supports  ".to_owned(),
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.relation, "supports");
+    }
+
+    #[test]
+    fn knowledge_relation_filters_validate_pagination() {
+        let filters = KnowledgeRelationFilters {
+            item_id: None,
+            limit: None,
+            offset: None,
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(filters.limit, Some(100));
+        assert_eq!(filters.offset, Some(0));
+
+        let filters = KnowledgeRelationFilters {
+            item_id: None,
+            limit: Some(201),
+            offset: None,
+        };
+        assert!(filters.validate().is_err());
+    }
+
+    #[test]
+    fn agent_input_validates_and_normalizes_registry_profiles() {
+        let input = AgentInput {
+            name: " ".to_owned(),
+            role: "Research".to_owned(),
+            description: String::new(),
+            model: None,
+            status: None,
+            capabilities: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = AgentInput {
+            name: "Scout".to_owned(),
+            role: "Research".to_owned(),
+            description: String::new(),
+            model: None,
+            status: Some("running".to_owned()),
+            capabilities: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let too_many_capabilities = (0..21).map(|index| format!("capability-{index}")).collect();
+        let input = AgentInput {
+            name: "Scout".to_owned(),
+            role: "Research".to_owned(),
+            description: String::new(),
+            model: None,
+            status: None,
+            capabilities: too_many_capabilities,
+        };
+        assert!(input.validate().is_err());
+
+        let input = AgentInput {
+            name: "  Scout  ".to_owned(),
+            role: "  Research  ".to_owned(),
+            description: "  Summarize public documentation.  ".to_owned(),
+            model: Some("  local-model  ".to_owned()),
+            status: Some("ready".to_owned()),
+            capabilities: vec!["Summarize".to_owned(), " summarize ".to_owned()],
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.name, "Scout");
+        assert_eq!(input.role, "Research");
+        assert_eq!(input.description, "Summarize public documentation.");
+        assert_eq!(input.model.as_deref(), Some("local-model"));
+        assert_eq!(input.status.as_deref(), Some("ready"));
+        assert_eq!(input.capabilities, vec!["Summarize"]);
     }
 }

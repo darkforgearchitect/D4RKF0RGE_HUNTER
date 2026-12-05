@@ -1,0 +1,30 @@
+# D4RKF0RGE Command Center
+
+The React and TypeScript dashboard is built with Vite and Tailwind CSS. It
+includes the command-center overview, API-backed program search and filters
+(platform, category, visibility, status, reward band), program creation,
+editing and confirmed deletion, platform counts, and explicit service/readiness
+states from the API.
+
+## Run locally
+
+1. Install Node.js 20.19+ and run `npm install` from `frontend`.
+2. Start the Rust API and PostgreSQL database using
+   [`backend/README.md`](../backend/README.md).
+3. Run `npm run dev` from `frontend` and open the URL printed by Vite.
+
+The Vite development server proxies `/api` and `/health` to
+`http://127.0.0.1:8080`. Set `API_PROXY_TARGET` in the frontend environment to
+override this address.
+
+## Checks
+
+- `npm run build` — TypeScript check and production bundle.
+- `npm run lint` — Oxlint.
+
+The Reporting Center supports saved report drafts with Markdown content and
+draft, in-review, approved, and archived statuses. The Knowledge Library stores
+searchable notes with categories and tags. The Knowledge Graph Explorer maps
+directed, labeled relationships between library entries. Other command-center
+modules remain roadmap items. The Agent Registry catalogs responsibilities and
+capabilities; it does not execute agents or report runtime activity.

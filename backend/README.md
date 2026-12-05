@@ -1,7 +1,88 @@
 # D4RKF0RGE API
 
-## Rust API foundation
+The Axum API serves health and dashboard endpoints and the first persistent
+program-directory slice. It requires Rust 1.89+ and PostgreSQL at startup; the
+service applies the SQL migrations in `database/migrations` before listening.
 
-The initial Axum backend scaffold is in [`backend/`](backend/README.md). It provides health checks and dashboard endpoint contracts, with service data clearly marked as unconfigured until its backing services are implemented.
+## Run locally
 
-See the [platform architecture and roadmap](README.md) for the wider product plan.
+1. Create a PostgreSQL database and set `DATABASE_URL` (see
+   [`.env.example`](.env.example)). The application reads environment variables
+   directly; export them in your shell before starting it.
+2. From `backend`, run `cargo run`.
+
+The server binds to `127.0.0.1:8080` by default. `API_HOST`, `API_PORT`, and
+`RUST_LOG` can be overridden. The API has no authentication yet and should not
+be exposed to an untrusted network.
+
+## Endpoints
+
+- `GET /health/live` — process liveness.
+- `GET /health/ready` — returns `503` until PostgreSQL is reachable.
+- `GET /api/metrics` — process uptime, API-host CPU, memory, and mounted-storage
+  usage, plus PostgreSQL connectivity and event-bus, agent-runtime, and
+  model-runtime health. Service checks that are not integrated yet are explicitly
+  marked `not_configured`; host samples are measured when requested and are not
+  persisted.
+- `GET /api/toolchain` — returns the static tool catalog with each tool marked
+  `not_checked`; it does not inspect installed binaries or start tool processes.
+- `GET /api/treasury` — returns the newest 100 ledger entries, lifetime totals
+  grouped by currency, and the newest 50 audit events.
+- `POST /api/treasury/entries` — append a manual income or expense record.
+  Amounts must be positive with at most two decimal places; currency is a
+  three-letter code, normalized to uppercase. Each record is immutable after
+  creation; corrections should be entered as a separate offsetting record.
+- `POST /api/treasury/entries/{id}/reconcile` — mark a pending record as
+  reconciled. Record creation and reconciliation each produce an audit event.
+  These endpoints record bookkeeping only; they do not move funds or identify
+  an individual actor because authentication is not yet implemented.
+- `GET /api/agents` — list registered agent profiles. The response is marked
+  `registry_only`; this endpoint does not execute agents or report runtime
+  activity.
+- `GET /api/agents/{id}`, `POST /api/agents`, `PUT /api/agents/{id}`, and
+  `DELETE /api/agents/{id}` — retrieve, create, update, or delete an agent
+  profile. Names are unique (maximum 100 characters), roles are required
+  (maximum 80), descriptions are limited to 4,000 characters, models to 120,
+  and capabilities to 20 entries of 40 characters each. Profile states are
+  `planned`, `ready`, and `paused`.
+- `GET /api/programs` — list programs; supports `q`, `platform`, `category`,
+  `visibility`, `status`, `min_reward`, `max_reward`, `limit` (1-100, default
+  50), and `offset` (default 0).
+- `POST /api/programs` — create a program. `name`, `platform`, and `category`
+  are required; `reward_max` must be non-negative.
+- `GET /api/programs/{id}`, `PUT /api/programs/{id}`, and
+  `DELETE /api/programs/{id}` — retrieve, replace, or delete a program by UUID.
+  Update requests use the same fields as create; omitted `status` preserves
+  the current status.
+- `GET /api/platforms` and `GET /api/platforms/{id}` — list registered
+  platforms or retrieve one by UUID. The initial catalog is seeded with the
+  platforms available in the Program Directory.
+- `GET /api/reports` and `GET /api/reports/{id}` — list report drafts or
+  retrieve one by UUID.
+- `POST /api/reports` and `PUT /api/reports/{id}` — create or update a report
+  title, Markdown body (up to 500,000 characters), and lifecycle status
+  (`draft`, `in_review`, `approved`, or `archived`). Titles are required and
+  limited to 200 characters.
+- `DELETE /api/reports/{id}` — delete a report by UUID.
+- `GET /api/knowledge-items` — list knowledge items with optional `q`,
+  `category`, `limit` (1-100, default 50), and `offset` filters.
+- `GET /api/knowledge-items/{id}`, `POST /api/knowledge-items`,
+  `PUT /api/knowledge-items/{id}`, and `DELETE /api/knowledge-items/{id}` —
+  retrieve, create, update, or delete knowledge items. Titles are required
+  (maximum 200 characters), summaries are limited to 20,000 characters, and
+  categories are limited to 80 characters. Each item supports up to 20 tags
+  with a maximum of 40 characters each.
+- `GET /api/knowledge-relations` — list knowledge relationships, optionally
+  filtered by `item_id`; `limit` is 1-200 (default 100) and `offset` defaults
+  to 0.
+- `POST /api/knowledge-relations` and `DELETE /api/knowledge-relations/{id}` —
+  create or remove a directed relationship between two knowledge items.
+  Relationships cannot point to the same item, and labels are required with
+  an 80-character maximum. Duplicate links return `409`; deleting a knowledge
+  item removes its associated relationships.
+
+Validated input errors return `400`; malformed or incomplete JSON is rejected
+by Axum with `422`. Missing programs, agents, knowledge items, and relationships
+return `404`; duplicate agent names and knowledge relationships return `409`.
+Database failures return a generic `500` response while the underlying error is
+logged.
