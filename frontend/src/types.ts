@@ -10,6 +10,16 @@ export interface Program {
   updated_at: string
 }
 
+export interface ProgramFilters {
+  q?: string
+  platform?: string
+  category?: string
+  visibility?: string
+  status?: string
+  min_reward?: number
+  max_reward?: number
+}
+
 export interface Platform {
   id: string
   name: string

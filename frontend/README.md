@@ -1,8 +1,9 @@
 # D4RKF0RGE Command Center
 
-The React and TypeScript dashboard is built with Vite and Tailwind CSS. Its
-first slice includes the command-center overview, program search, platform
-counts, and explicit service/readiness states from the API.
+The React and TypeScript dashboard is built with Vite and Tailwind CSS. It
+includes the command-center overview, API-backed program search and filters
+(platform, category, visibility, status, reward band), platform counts, and
+explicit service/readiness states from the API.
 
 ## Run locally
 

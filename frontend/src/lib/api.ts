@@ -1,4 +1,11 @@
-import type { AgentStatus, Metrics, Platform, Program, Toolchain } from '../types'
+import type {
+  AgentStatus,
+  Metrics,
+  Platform,
+  Program,
+  ProgramFilters,
+  Toolchain,
+} from '../types'
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal })
@@ -9,9 +16,11 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export const api = {
-  programs(query: string, signal?: AbortSignal) {
+  programs(filters: ProgramFilters, signal?: AbortSignal) {
     const params = new URLSearchParams({ limit: '50' })
-    if (query) params.set('q', query)
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== '') params.set(key, String(value))
+    }
     return get<Program[]>(`/api/programs?${params.toString()}`, signal)
   },
   platforms(signal?: AbortSignal) {

@@ -13,6 +13,7 @@ import {
   Database,
   FileText,
   LayoutDashboard,
+  ListFilter,
   LoaderCircle,
   Network,
   RefreshCw,
@@ -23,8 +24,23 @@ import {
   Workflow,
 } from 'lucide-react'
 import { api } from './lib/api'
-import type { AgentStatus, Metrics, Platform, Program, Toolchain } from './types'
+import type {
+  AgentStatus,
+  Metrics,
+  Platform,
+  Program,
+  ProgramFilters as ApiProgramFilters,
+  Toolchain,
+} from './types'
 import './App.css'
+
+interface DirectoryFilters {
+  platform: string
+  category: string
+  visibility: string
+  status: string
+  rewardBand: string
+}
 
 interface OverviewState {
   metrics: Metrics | null
@@ -34,6 +50,48 @@ interface OverviewState {
   loading: boolean
   error: string | null
 }
+
+const EMPTY_FILTERS: DirectoryFilters = {
+  platform: '',
+  category: '',
+  visibility: '',
+  status: '',
+  rewardBand: '',
+}
+
+const PLATFORM_OPTIONS = [
+  'HackerOne',
+  'Bugcrowd',
+  'Intigriti',
+  'YesWeHack',
+  'Immunefi',
+  'Synack',
+  'HackenProof',
+  'Cantina',
+  'Sherlock',
+  'Code4rena',
+  'Open Bug Bounty',
+]
+
+const CATEGORY_OPTIONS = [
+  'Web',
+  'API',
+  'Mobile',
+  'Cloud',
+  'AI',
+  'Blockchain',
+  'Infrastructure',
+  'Desktop',
+  'Hardware',
+]
+
+const REWARD_BANDS = [
+  { value: '0-500', label: '$0–$500', min_reward: 0, max_reward: 500 },
+  { value: '501-5000', label: '$501–$5,000', min_reward: 501, max_reward: 5000 },
+  { value: '5001-25000', label: '$5,001–$25,000', min_reward: 5001, max_reward: 25000 },
+  { value: '25001-100000', label: '$25,001–$100,000', min_reward: 25001, max_reward: 100000 },
+  { value: '100001-plus', label: '$100,001+', min_reward: 100001 },
+]
 
 const initialOverview: OverviewState = {
   metrics: null,
@@ -59,6 +117,8 @@ function App() {
   const [programsError, setProgramsError] = useState<string | null>(null)
   const [searchText, setSearchText] = useState('')
   const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -122,7 +182,17 @@ function App() {
       setProgramsLoading(true)
       setProgramsError(null)
       try {
-        const result = await api.programs(query, controller.signal)
+        const rewardBand = REWARD_BANDS.find((band) => band.value === filters.rewardBand)
+        const requestFilters: ApiProgramFilters = {
+          q: query || undefined,
+          platform: filters.platform || undefined,
+          category: filters.category || undefined,
+          visibility: filters.visibility || undefined,
+          status: filters.status || undefined,
+          min_reward: rewardBand?.min_reward,
+          max_reward: rewardBand?.max_reward,
+        }
+        const result = await api.programs(requestFilters, controller.signal)
         if (active) setPrograms(result)
       } catch (error) {
         if (active && !controller.signal.aborted) {
@@ -139,8 +209,12 @@ function App() {
       active = false
       controller.abort()
     }
-  }, [query, refreshKey])
+  }, [filters, query, refreshKey])
 
+  const activeFilterCount = Object.values(filters).filter(Boolean).length
+  const platformOptions = [
+    ...new Set([...PLATFORM_OPTIONS, ...overview.platforms.map((platform) => platform.name)]),
+  ]
   const apiConnected =
     overview.metrics !== null ||
     overview.agents !== null ||
@@ -261,10 +335,6 @@ function App() {
         <div className="page-content">
           <section className="page-heading flex items-end justify-between">
             <div>
-              <div className="eyebrow flex items-center gap-2">
-                <span className="eyebrow-line" />
-                OPERATIONS OVERVIEW
-              </div>
               <h1>Command center</h1>
               <p>Research operations, program intelligence, and system health at a glance.</p>
             </div>
@@ -339,7 +409,6 @@ function App() {
             <section className="panel program-panel" id="programs">
               <div className="panel-header">
                 <div>
-                  <div className="panel-kicker">PROGRAM INTELLIGENCE</div>
                   <h2>Program directory</h2>
                 </div>
                 <span className="result-count">
@@ -360,12 +429,77 @@ function App() {
                   />
                   <kbd>⌘ K</kbd>
                 </label>
-                <button className="filter-button flex items-center gap-2" type="button" disabled>
-                  <span className="filter-glyph">☷</span>
+                <button
+                  className={`filter-button flex items-center gap-2 ${filtersOpen ? 'open' : ''}`}
+                  type="button"
+                  aria-expanded={filtersOpen}
+                  aria-controls="program-filters"
+                  onClick={() => setFiltersOpen((open) => !open)}
+                >
+                  <ListFilter size={14} />
                   Filters
-                  <span className="coming-label">SOON</span>
+                  {activeFilterCount > 0 && <span className="filter-count">{activeFilterCount}</span>}
                 </button>
               </div>
+
+              {filtersOpen && (
+                <div className="filter-panel" id="program-filters">
+                  <FilterSelect
+                    label="Platform"
+                    value={filters.platform}
+                    onChange={(value) => setFilters((current) => ({ ...current, platform: value }))}
+                    options={platformOptions}
+                  />
+                  <FilterSelect
+                    label="Category"
+                    value={filters.category}
+                    onChange={(value) => setFilters((current) => ({ ...current, category: value }))}
+                    options={CATEGORY_OPTIONS}
+                  />
+                  <FilterSelect
+                    label="Visibility"
+                    value={filters.visibility}
+                    onChange={(value) => setFilters((current) => ({ ...current, visibility: value }))}
+                    options={['Public', 'Private', 'Invite Only', 'VDP']}
+                  />
+                  <FilterSelect
+                    label="Status"
+                    value={filters.status}
+                    onChange={(value) => setFilters((current) => ({ ...current, status: value }))}
+                    options={['active', 'paused', 'inactive']}
+                  />
+                  <label className="filter-control">
+                    <span>MAX REWARD</span>
+                    <select
+                      value={filters.rewardBand}
+                      onChange={(event) =>
+                        setFilters((current) => ({ ...current, rewardBand: event.target.value }))
+                      }
+                    >
+                      <option value="">All rewards</option>
+                      {REWARD_BANDS.map((band) => (
+                        <option key={band.value} value={band.value}>
+                          {band.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="filter-panel-footer">
+                    <span>
+                      {activeFilterCount === 0
+                        ? 'No filters applied'
+                        : `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} applied`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFilters(EMPTY_FILTERS)}
+                      disabled={activeFilterCount === 0}
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="table-scroll">
                 <table className="program-table">
@@ -380,48 +514,48 @@ function App() {
                       <th aria-label="Actions" />
                     </tr>
                   </thead>
-                  <tbody>
-                    {programsLoading && (
-                      <tr>
-                        <td colSpan={7} className="table-message">
-                          <LoaderCircle className="spin" size={18} />
-                          Loading program directory
-                        </td>
-                      </tr>
-                    )}
-                    {!programsLoading && programsError && (
-                      <tr>
-                        <td colSpan={7} className="table-message error-text">
-                          Could not load programs. Check the API connection and retry.
-                        </td>
-                      </tr>
-                    )}
-                    {!programsLoading && !programsError && programs.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="empty-state">
-                          <span className="empty-icon">
-                            <BookOpen size={19} />
-                          </span>
-                          <strong>{query ? 'No matching programs' : 'Your directory is ready'}</strong>
-                          <span>
-                            {query
-                              ? 'Try another search term.'
-                              : 'Program records will appear here when added to the API.'}
-                          </span>
-                        </td>
-                      </tr>
-                    )}
-                    {!programsLoading &&
-                      !programsError &&
-                      programs.map((program) => <ProgramRow key={program.id} program={program} />)}
-                  </tbody>
+                  {!programsLoading && !programsError && programs.length > 0 && (
+                    <tbody>
+                      {programs.map((program) => (
+                        <ProgramRow key={program.id} program={program} />
+                      ))}
+                    </tbody>
+                  )}
                 </table>
+                {programsLoading && (
+                  <div className="table-state table-message">
+                    <LoaderCircle className="spin" size={18} />
+                    Loading program directory
+                  </div>
+                )}
+                {!programsLoading && programsError && (
+                  <div className="table-state table-message error-text">
+                    Could not load programs. Check the API connection and retry.
+                  </div>
+                )}
+                {!programsLoading && !programsError && programs.length === 0 && (
+                  <div className="table-state empty-state">
+                    <span className="empty-icon">
+                      <BookOpen size={19} />
+                    </span>
+                    <strong>
+                      {query || activeFilterCount > 0
+                        ? 'No matching programs'
+                        : 'Your directory is ready'}
+                    </strong>
+                    <span>
+                      {query || activeFilterCount > 0
+                        ? 'Try another search term or clear your filters.'
+                        : 'Program records will appear here when added to the API.'}
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="table-footer">
                 <span>
                   Showing <strong>{programs.length}</strong> programs
                 </span>
-                <span className="footer-note">Use search to filter by program name</span>
+                <span className="footer-note">Search or combine filters to narrow results</span>
               </div>
             </section>
 
@@ -429,7 +563,6 @@ function App() {
               <section className="panel system-panel">
                 <div className="panel-header compact">
                   <div>
-                    <div className="panel-kicker">PLATFORM HEALTH</div>
                     <h2>Live operations</h2>
                   </div>
                   <span className="live-indicator">
@@ -477,7 +610,6 @@ function App() {
                 <div className="focus-icon">
                   <Network size={18} />
                 </div>
-                <div className="panel-kicker">RESEARCH NETWORK</div>
                 <h3>Build your intelligence layer</h3>
                 <p>
                   Connect programs, findings, and reusable knowledge as the platform grows.
@@ -527,6 +659,41 @@ function MetricCard({
       <div className="metric-value">{loading ? <span className="skeleton-value" /> : value}</div>
       <div className="metric-detail">{detail}</div>
     </article>
+  )
+}
+
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: string[]
+  onChange: (value: string) => void
+}) {
+  const allLabel =
+    label === 'Category'
+      ? 'All categories'
+      : label === 'Visibility'
+        ? 'Any visibility'
+        : label === 'Status'
+          ? 'All statuses'
+          : `All ${label.toLowerCase()}s`
+
+  return (
+    <label className="filter-control">
+      <span>{label.toUpperCase()}</span>
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">{allLabel}</option>
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 
