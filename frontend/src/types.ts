@@ -150,9 +150,11 @@ export interface AgentStatus {
   status: 'registry_only'
 }
 
+export interface ToolStatus {
+  name: string
+  status: string
+}
+
 export interface Toolchain {
-  tools: Array<{
-    name: string
-    status: string
-  }>
+  tools: ToolStatus[]
 }

@@ -34,6 +34,7 @@ import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
 import { InfrastructureCenter } from './InfrastructureCenter'
 import { ReportCenter } from './ReportCenter'
+import { ToolchainCenter } from './ToolchainCenter'
 import type {
   AgentStatus,
   Metrics,
@@ -377,11 +378,10 @@ function App() {
           </a>
 
           <span className="nav-label nav-label-spaced">OPERATIONS</span>
-          <button className="nav-item disabled flex items-center gap-3" disabled>
+          <a className="nav-item flex items-center gap-3" href="#toolchain">
             <TerminalSquare size={17} />
             <span>Toolchain</span>
-            <span className="nav-soon">SOON</span>
-          </button>
+          </a>
           <a className="nav-item flex items-center gap-3" href="#infrastructure">
             <Activity size={17} />
             <span>Infrastructure</span>
@@ -494,7 +494,7 @@ function App() {
                     ? overview.toolchain.tools.length.toString()
                     : '—'
               }
-              detail={overview.toolchain ? 'Readiness checks pending' : 'Service unavailable'}
+              detail={overview.toolchain ? 'Availability not checked' : 'Service unavailable'}
               tone="orange"
               loading={overview.loading}
             />
@@ -888,13 +888,13 @@ function App() {
                   <OperationRow
                     icon={<TerminalSquare size={15} />}
                     title="Toolchain"
-                    detail="Static readiness list"
-                    status={overview.toolchain ? 'Needs checks' : 'Unavailable'}
+                    detail="Installation and execution are not checked"
+                    status={overview.toolchain ? 'Not checked' : 'Unavailable'}
                     good={false}
                   />
                 </div>
-                <a className="text-link flex items-center gap-2" href="#infrastructure">
-                  View infrastructure details
+                <a className="text-link flex items-center gap-2" href="#toolchain">
+                  View toolchain details
                   <ArrowUpRight size={14} />
                 </a>
               </section>
@@ -922,6 +922,7 @@ function App() {
           <KnowledgeCenter />
           <KnowledgeGraph />
           <ReportCenter />
+          <ToolchainCenter />
           <InfrastructureCenter />
 
           <footer className="page-footer">

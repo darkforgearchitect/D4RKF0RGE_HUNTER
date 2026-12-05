@@ -24,7 +24,8 @@ be exposed to an untrusted network.
   model-runtime health. Service checks that are not integrated yet are explicitly
   marked `not_configured`; host samples are measured when requested and are not
   persisted.
-- `GET /api/toolchain` — dashboard tool availability is marked `not_checked`.
+- `GET /api/toolchain` — returns the static tool catalog with each tool marked
+  `not_checked`; it does not inspect installed binaries or start tool processes.
 - `GET /api/agents` — list registered agent profiles. The response is marked
   `registry_only`; this endpoint does not execute agents or report runtime
   activity.
