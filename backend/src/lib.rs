@@ -53,6 +53,16 @@ pub fn app(state: AppState) -> Router {
             "/api/reports/{id}",
             get(get_report).put(update_report).delete(delete_report),
         )
+        .route(
+            "/api/knowledge-items",
+            get(list_knowledge_items).post(create_knowledge_item),
+        )
+        .route(
+            "/api/knowledge-items/{id}",
+            get(get_knowledge_item)
+                .put(update_knowledge_item)
+                .delete(delete_knowledge_item),
+        )
         .route("/api/platforms", get(list_platforms))
         .route("/api/platforms/{id}", get(get_platform))
         .with_state(state)
@@ -525,6 +535,224 @@ async fn delete_report(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, FromRow, Serialize)]
+struct KnowledgeItem {
+    id: Uuid,
+    title: Option<String>,
+    summary: Option<String>,
+    category: Option<String>,
+    tags: sqlx::types::Json<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeItemInput {
+    title: String,
+    summary: Option<String>,
+    category: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+impl KnowledgeItemInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err(ApiError::BadRequest("title must not be empty".to_owned()));
+        }
+        if title.chars().count() > 200 {
+            return Err(ApiError::BadRequest(
+                "title must not exceed 200 characters".to_owned(),
+            ));
+        }
+        if self
+            .summary
+            .as_ref()
+            .is_some_and(|summary| summary.chars().count() > 20_000)
+        {
+            return Err(ApiError::BadRequest(
+                "summary must not exceed 20000 characters".to_owned(),
+            ));
+        }
+        if self
+            .category
+            .as_ref()
+            .is_some_and(|category| category.chars().count() > 80)
+        {
+            return Err(ApiError::BadRequest(
+                "category must not exceed 80 characters".to_owned(),
+            ));
+        }
+
+        let mut tags = Vec::new();
+        for tag in self.tags {
+            let tag = tag.trim();
+            if tag.chars().count() > 40 {
+                return Err(ApiError::BadRequest(
+                    "tags must not exceed 40 characters each".to_owned(),
+                ));
+            }
+            if !tag.is_empty()
+                && !tags
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(tag))
+            {
+                tags.push(tag.to_owned());
+            }
+        }
+        if tags.len() > 20 {
+            return Err(ApiError::BadRequest(
+                "a knowledge item may have at most 20 tags".to_owned(),
+            ));
+        }
+
+        Ok(Self {
+            title: title.to_owned(),
+            summary: self
+                .summary
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            category: self
+                .category
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            tags,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeFilters {
+    q: Option<String>,
+    category: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+impl KnowledgeFilters {
+    fn validate(self) -> Result<Self, ApiError> {
+        let limit = self.limit.unwrap_or(50);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=100).contains(&limit) || offset < 0 {
+            return Err(ApiError::BadRequest(
+                "limit must be between 1 and 100 and offset must be zero or greater".to_owned(),
+            ));
+        }
+        Ok(Self {
+            q: self
+                .q
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            category: self
+                .category
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            limit: Some(limit),
+            offset: Some(offset),
+        })
+    }
+}
+
+async fn list_knowledge_items(
+    State(state): State<AppState>,
+    Query(filters): Query<KnowledgeFilters>,
+) -> Result<Json<Vec<KnowledgeItem>>, ApiError> {
+    let filters = filters.validate()?;
+    let items = sqlx::query_as::<_, KnowledgeItem>(
+        r#"
+        SELECT id, title, summary, category, tags
+        FROM knowledge_items
+        WHERE ($1::text IS NULL OR COALESCE(title, '') ILIKE '%' || $1 || '%'
+            OR COALESCE(summary, '') ILIKE '%' || $1 || '%'
+            OR tags::text ILIKE '%' || $1 || '%')
+          AND ($2::text IS NULL OR category = $2)
+        ORDER BY title NULLS LAST, id
+        LIMIT $3 OFFSET $4
+        "#,
+    )
+    .bind(filters.q)
+    .bind(filters.category)
+    .bind(filters.limit)
+    .bind(filters.offset)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(items))
+}
+
+async fn get_knowledge_item(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<KnowledgeItem>, ApiError> {
+    let item = sqlx::query_as::<_, KnowledgeItem>(
+        "SELECT id, title, summary, category, tags FROM knowledge_items WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("knowledge item"))?;
+    Ok(Json(item))
+}
+
+async fn create_knowledge_item(
+    State(state): State<AppState>,
+    Json(input): Json<KnowledgeItemInput>,
+) -> Result<(StatusCode, Json<KnowledgeItem>), ApiError> {
+    let input = input.validate()?;
+    let item = sqlx::query_as::<_, KnowledgeItem>(
+        r#"
+        INSERT INTO knowledge_items (id, title, summary, category, tags)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id, title, summary, category, tags
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.title)
+    .bind(input.summary)
+    .bind(input.category)
+    .bind(sqlx::types::Json(input.tags))
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
+async fn update_knowledge_item(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<KnowledgeItemInput>,
+) -> Result<Json<KnowledgeItem>, ApiError> {
+    let input = input.validate()?;
+    let item = sqlx::query_as::<_, KnowledgeItem>(
+        r#"
+        UPDATE knowledge_items
+        SET title = $2, summary = $3, category = $4, tags = $5
+        WHERE id = $1
+        RETURNING id, title, summary, category, tags
+        "#,
+    )
+    .bind(id)
+    .bind(input.title)
+    .bind(input.summary)
+    .bind(input.category)
+    .bind(sqlx::types::Json(input.tags))
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("knowledge item"))?;
+    Ok(Json(item))
+}
+
+async fn delete_knowledge_item(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM knowledge_items WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("knowledge item"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Debug)]
 enum ApiError {
     BadRequest(String),
@@ -562,7 +790,10 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    use super::{app, AppState, ProgramFilters, ProgramInput, ReportInput};
+    use super::{
+        app, AppState, KnowledgeFilters, KnowledgeItemInput, ProgramFilters, ProgramInput,
+        ReportInput,
+    };
 
     async fn get_json(path: &str) -> (u16, Value) {
         let response = app(AppState::test_state())
@@ -710,5 +941,93 @@ mod tests {
         .unwrap();
         assert_eq!(input.title, "Finding summary");
         assert_eq!(input.status.as_deref(), Some("in_review"));
+    }
+
+    #[test]
+    fn knowledge_item_input_validates_and_normalizes_fields() {
+        let input = KnowledgeItemInput {
+            title: " ".to_owned(),
+            summary: None,
+            category: None,
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "x".repeat(201),
+            summary: None,
+            category: None,
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: Some("x".repeat(20_001)),
+            category: None,
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: None,
+            category: Some("x".repeat(81)),
+            tags: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let too_many_tags = (0..21).map(|index| format!("tag-{index}")).collect();
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: None,
+            category: None,
+            tags: too_many_tags,
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "Valid title".to_owned(),
+            summary: None,
+            category: None,
+            tags: vec!["x".repeat(41)],
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeItemInput {
+            title: "  Reusable pattern  ".to_owned(),
+            summary: Some("  Keep this close.  ".to_owned()),
+            category: Some("  Testing  ".to_owned()),
+            tags: vec![" Rust ".to_owned(), "rust".to_owned(), String::new()],
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.title, "Reusable pattern");
+        assert_eq!(input.summary.as_deref(), Some("Keep this close."));
+        assert_eq!(input.category.as_deref(), Some("Testing"));
+        assert_eq!(input.tags, vec!["Rust"]);
+    }
+
+    #[test]
+    fn knowledge_filters_validate_pagination_and_trim_search() {
+        let filters = KnowledgeFilters {
+            q: Some("  pattern  ".to_owned()),
+            category: None,
+            limit: None,
+            offset: None,
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(filters.q.as_deref(), Some("pattern"));
+        assert_eq!(filters.limit, Some(50));
+        assert_eq!(filters.offset, Some(0));
+
+        let filters = KnowledgeFilters {
+            q: None,
+            category: None,
+            limit: Some(101),
+            offset: None,
+        };
+        assert!(filters.validate().is_err());
     }
 }

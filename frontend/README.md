@@ -23,5 +23,6 @@ override this address.
 - `npm run lint` — Oxlint.
 
 The Reporting Center supports saved report drafts with Markdown content and
-draft, in-review, approved, and archived statuses. Other command-center modules
-remain roadmap items.
+draft, in-review, approved, and archived statuses. The Knowledge Library stores
+searchable notes with categories and tags; graph relationships remain a future
+extension. Other command-center modules remain roadmap items.

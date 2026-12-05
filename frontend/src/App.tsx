@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './lib/api'
+import { KnowledgeCenter } from './KnowledgeCenter'
 import { ReportCenter } from './ReportCenter'
 import type {
   AgentStatus,
@@ -360,11 +361,10 @@ function App() {
             <span>Agent lounge</span>
             <span className="nav-soon">SOON</span>
           </button>
-          <button className="nav-item disabled flex items-center gap-3" disabled>
+          <a className="nav-item flex items-center gap-3" href="#knowledge">
             <Network size={17} />
-            <span>Knowledge graph</span>
-            <span className="nav-soon">SOON</span>
-          </button>
+            <span>Knowledge library</span>
+          </a>
           <a className="nav-item flex items-center gap-3" href="#reports">
             <FileText size={17} />
             <span>Reports</span>
@@ -911,6 +911,7 @@ function App() {
             </aside>
           </div>
 
+          <KnowledgeCenter />
           <ReportCenter />
 
           <footer className="page-footer">

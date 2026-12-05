@@ -53,6 +53,28 @@ export interface ReportWriteInput {
   status: ReportStatus
 }
 
+export interface KnowledgeItem {
+  id: string
+  title: string | null
+  summary: string | null
+  category: string | null
+  tags: string[]
+}
+
+export interface KnowledgeItemFilters {
+  q?: string
+  category?: string
+  limit?: number
+  offset?: number
+}
+
+export interface KnowledgeItemWriteInput {
+  title: string
+  summary: string | null
+  category: string | null
+  tags: string[]
+}
+
 export interface Metrics {
   uptime_seconds: number
   telemetry: {

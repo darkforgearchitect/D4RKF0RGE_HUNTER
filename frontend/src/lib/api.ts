@@ -1,5 +1,8 @@
 import type {
   AgentStatus,
+  KnowledgeItem,
+  KnowledgeItemFilters,
+  KnowledgeItemWriteInput,
   Metrics,
   Platform,
   Program,
@@ -71,6 +74,37 @@ export const api = {
   },
   async deleteReport(id: string) {
     const response = await fetch(`/api/reports/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  knowledgeItems(filters: KnowledgeItemFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams({ limit: String(filters.limit ?? 50) })
+    for (const [key, value] of Object.entries(filters)) {
+      if (key !== 'limit' && value !== undefined && value !== '') {
+        params.set(key, String(value))
+      }
+    }
+    return get<KnowledgeItem[]>(`/api/knowledge-items?${params.toString()}`, signal)
+  },
+  createKnowledgeItem(input: KnowledgeItemWriteInput) {
+    return request<KnowledgeItem>('/api/knowledge-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateKnowledgeItem(id: string, input: KnowledgeItemWriteInput) {
+    return request<KnowledgeItem>(`/api/knowledge-items/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteKnowledgeItem(id: string) {
+    const response = await fetch(`/api/knowledge-items/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
     if (!response.ok) {

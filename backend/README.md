@@ -41,6 +41,14 @@ be exposed to an untrusted network.
   (`draft`, `in_review`, `approved`, or `archived`). Titles are required and
   limited to 200 characters.
 - `DELETE /api/reports/{id}` — delete a report by UUID.
+- `GET /api/knowledge-items` — list knowledge items with optional `q`,
+  `category`, `limit` (1-100, default 50), and `offset` filters.
+- `GET /api/knowledge-items/{id}`, `POST /api/knowledge-items`,
+  `PUT /api/knowledge-items/{id}`, and `DELETE /api/knowledge-items/{id}` —
+  retrieve, create, update, or delete knowledge items. Titles are required
+  (maximum 200 characters), summaries are limited to 20,000 characters, and
+  categories are limited to 80 characters. Each item supports up to 20 tags
+  with a maximum of 40 characters each.
 
 Validated input errors return `400`; malformed or incomplete JSON is rejected
 by Axum with `422`. Missing programs return `404`, and database failures return
