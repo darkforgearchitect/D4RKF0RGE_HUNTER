@@ -19,6 +19,9 @@ import type {
   TreasuryEntry,
   TreasuryEntryInput,
   TreasuryOverview,
+  WorkflowOverview,
+  WorkflowTask,
+  WorkflowWriteInput,
 } from '../types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -168,6 +171,31 @@ export const api = {
   },
   async deleteAgent(id: string) {
     const response = await fetch(`/api/agents/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  workflows(signal?: AbortSignal) {
+    return get<WorkflowOverview>('/api/workflows', signal)
+  },
+  createWorkflow(input: WorkflowWriteInput) {
+    return request<WorkflowTask>('/api/workflows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateWorkflow(id: string, input: WorkflowWriteInput) {
+    return request<WorkflowTask>(`/api/workflows/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteWorkflow(id: string) {
+    const response = await fetch(`/api/workflows/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
     if (!response.ok) {

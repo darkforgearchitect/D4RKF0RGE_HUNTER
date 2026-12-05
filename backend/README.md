@@ -36,6 +36,16 @@ be exposed to an untrusted network.
   reconciled. Record creation and reconciliation each produce an audit event.
   These endpoints record bookkeeping only; they do not move funds or identify
   an individual actor because authentication is not yet implemented.
+- `GET /api/workflows` — list manually tracked workflow tasks and status totals.
+- `POST /api/workflows` — add a task with an optional due date, priority, and
+  assigned agent profile.
+- `GET /api/workflows/{id}`, `PUT /api/workflows/{id}`, and
+  `DELETE /api/workflows/{id}` — retrieve, replace, or delete a task. Statuses
+  are `queued`, `in_progress`, `blocked`, and `completed`; priorities are
+  `low`, `normal`, `high`, and `urgent`. Deleting an agent profile clears its
+  assignment from existing tasks.
+  Workflow records coordinate work only: they do not schedule jobs, invoke
+  tools, or execute agents.
 - `GET /api/agents` — list registered agent profiles. The response is marked
   `registry_only`; this endpoint does not execute agents or report runtime
   activity.

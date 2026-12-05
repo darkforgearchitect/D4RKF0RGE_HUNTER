@@ -64,6 +64,13 @@ pub fn app(state: AppState) -> Router {
             "/api/treasury/entries/{id}/reconcile",
             post(reconcile_treasury_entry),
         )
+        .route("/api/workflows", get(list_workflows).post(create_workflow))
+        .route(
+            "/api/workflows/{id}",
+            get(get_workflow)
+                .put(update_workflow)
+                .delete(delete_workflow),
+        )
         .route(
             "/api/knowledge-items",
             get(list_knowledge_items).post(create_knowledge_item),
@@ -452,6 +459,244 @@ async fn delete_agent(
         .await?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("agent"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct WorkflowTask {
+    id: Uuid,
+    title: String,
+    description: String,
+    status: String,
+    priority: String,
+    assigned_agent_id: Option<Uuid>,
+    assigned_agent_name: Option<String>,
+    due_date: Option<NaiveDate>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, FromRow, Serialize)]
+struct WorkflowCounts {
+    queued: i64,
+    in_progress: i64,
+    blocked: i64,
+    completed: i64,
+}
+
+#[derive(Serialize)]
+struct WorkflowOverview {
+    tasks: Vec<WorkflowTask>,
+    counts: WorkflowCounts,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkflowInput {
+    title: String,
+    #[serde(default)]
+    description: String,
+    status: Option<String>,
+    priority: Option<String>,
+    assigned_agent_id: Option<Uuid>,
+    due_date: Option<NaiveDate>,
+}
+
+impl WorkflowInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let title = self.title.trim();
+        if title.is_empty() || title.chars().count() > 160 {
+            return Err(ApiError::BadRequest(
+                "title must be between 1 and 160 characters".to_owned(),
+            ));
+        }
+        let description = self.description.trim();
+        if description.chars().count() > 4_000 {
+            return Err(ApiError::BadRequest(
+                "description must not exceed 4000 characters".to_owned(),
+            ));
+        }
+
+        let status = self.status.unwrap_or_else(|| "queued".to_owned());
+        let status = status.trim();
+        if !matches!(status, "queued" | "in_progress" | "blocked" | "completed") {
+            return Err(ApiError::BadRequest(
+                "status must be queued, in_progress, blocked, or completed".to_owned(),
+            ));
+        }
+
+        let priority = self.priority.unwrap_or_else(|| "normal".to_owned());
+        let priority = priority.trim();
+        if !matches!(priority, "low" | "normal" | "high" | "urgent") {
+            return Err(ApiError::BadRequest(
+                "priority must be low, normal, high, or urgent".to_owned(),
+            ));
+        }
+
+        Ok(Self {
+            title: title.to_owned(),
+            description: description.to_owned(),
+            status: Some(status.to_owned()),
+            priority: Some(priority.to_owned()),
+            assigned_agent_id: self.assigned_agent_id,
+            due_date: self.due_date,
+        })
+    }
+}
+
+async fn list_workflows(State(state): State<AppState>) -> Result<Json<WorkflowOverview>, ApiError> {
+    let tasks = sqlx::query_as::<_, WorkflowTask>(
+        r#"
+        SELECT task.id, task.title, task.description, task.status, task.priority,
+               task.assigned_agent_id, agent.name AS assigned_agent_name, task.due_date,
+               task.created_at, task.updated_at
+        FROM workflow_tasks AS task
+        LEFT JOIN agents AS agent ON agent.id = task.assigned_agent_id
+        ORDER BY
+            CASE task.status
+                WHEN 'queued' THEN 0
+                WHEN 'in_progress' THEN 1
+                WHEN 'blocked' THEN 2
+                ELSE 3
+            END,
+            CASE task.priority
+                WHEN 'urgent' THEN 0
+                WHEN 'high' THEN 1
+                WHEN 'normal' THEN 2
+                ELSE 3
+            END,
+            task.due_date ASC NULLS LAST,
+            task.updated_at DESC,
+            task.id
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let counts = sqlx::query_as::<_, WorkflowCounts>(
+        r#"
+        SELECT COUNT(*) FILTER (WHERE status = 'queued') AS queued,
+               COUNT(*) FILTER (WHERE status = 'in_progress') AS in_progress,
+               COUNT(*) FILTER (WHERE status = 'blocked') AS blocked,
+               COUNT(*) FILTER (WHERE status = 'completed') AS completed
+        FROM workflow_tasks
+        "#,
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(WorkflowOverview { tasks, counts }))
+}
+
+async fn workflow_by_id(pool: &PgPool, id: Uuid) -> Result<WorkflowTask, ApiError> {
+    sqlx::query_as::<_, WorkflowTask>(
+        r#"
+        SELECT task.id, task.title, task.description, task.status, task.priority,
+               task.assigned_agent_id, agent.name AS assigned_agent_name, task.due_date,
+               task.created_at, task.updated_at
+        FROM workflow_tasks AS task
+        LEFT JOIN agents AS agent ON agent.id = task.assigned_agent_id
+        WHERE task.id = $1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(ApiError::NotFound("workflow task"))
+}
+
+async fn validate_workflow_agent(
+    pool: &PgPool,
+    assigned_agent_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let Some(agent_id) = assigned_agent_id else {
+        return Ok(());
+    };
+    let exists =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)")
+            .bind(agent_id)
+            .fetch_one(pool)
+            .await?;
+    if !exists {
+        return Err(ApiError::NotFound("agent"));
+    }
+    Ok(())
+}
+
+async fn create_workflow(
+    State(state): State<AppState>,
+    Json(input): Json<WorkflowInput>,
+) -> Result<(StatusCode, Json<WorkflowTask>), ApiError> {
+    let input = input.validate()?;
+    validate_workflow_agent(&state.pool, input.assigned_agent_id).await?;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        r#"
+        INSERT INTO workflow_tasks
+            (id, title, description, status, priority, assigned_agent_id, due_date)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#,
+    )
+    .bind(id)
+    .bind(&input.title)
+    .bind(&input.description)
+    .bind(input.status.as_deref().unwrap_or("queued"))
+    .bind(input.priority.as_deref().unwrap_or("normal"))
+    .bind(input.assigned_agent_id)
+    .bind(input.due_date)
+    .execute(&state.pool)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(workflow_by_id(&state.pool, id).await?),
+    ))
+}
+
+async fn get_workflow(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<WorkflowTask>, ApiError> {
+    Ok(Json(workflow_by_id(&state.pool, id).await?))
+}
+
+async fn update_workflow(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<WorkflowInput>,
+) -> Result<Json<WorkflowTask>, ApiError> {
+    let input = input.validate()?;
+    validate_workflow_agent(&state.pool, input.assigned_agent_id).await?;
+    let result = sqlx::query(
+        r#"
+        UPDATE workflow_tasks
+        SET title = $2, description = $3, status = $4, priority = $5,
+            assigned_agent_id = $6, due_date = $7, updated_at = NOW()
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .bind(&input.title)
+    .bind(&input.description)
+    .bind(input.status.as_deref().unwrap_or("queued"))
+    .bind(input.priority.as_deref().unwrap_or("normal"))
+    .bind(input.assigned_agent_id)
+    .bind(input.due_date)
+    .execute(&state.pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("workflow task"));
+    }
+    Ok(Json(workflow_by_id(&state.pool, id).await?))
+}
+
+async fn delete_workflow(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM workflow_tasks WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("workflow task"));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1545,6 +1790,7 @@ impl IntoResponse for ApiError {
 #[cfg(test)]
 mod tests {
     use axum::{body::Body, http::Request};
+    use chrono::NaiveDate;
     use http_body_util::BodyExt;
     use serde_json::Value;
     use tower::ServiceExt;
@@ -1553,6 +1799,7 @@ mod tests {
     use super::{
         app, AgentInput, AppState, KnowledgeFilters, KnowledgeItemInput, KnowledgeRelationFilters,
         KnowledgeRelationInput, ProgramFilters, ProgramInput, ReportInput, TreasuryEntryInput,
+        WorkflowInput,
     };
 
     async fn get_json(path: &str) -> (u16, Value) {
@@ -1679,6 +1926,54 @@ mod tests {
         for amount in ["0", "-1", "1.234", "1e3", "10000000000000000.00"] {
             assert!(input_for(amount, "USD").validate().is_err(), "{amount}");
         }
+    }
+
+    #[test]
+    fn workflow_input_applies_defaults_and_validates_fields() {
+        let input_for =
+            |title: &str, description: &str, status: Option<&str>, priority: Option<&str>| {
+                WorkflowInput {
+                    title: title.to_owned(),
+                    description: description.to_owned(),
+                    status: status.map(str::to_owned),
+                    priority: priority.map(str::to_owned),
+                    assigned_agent_id: None,
+                    due_date: NaiveDate::from_ymd_opt(2026, 12, 10),
+                }
+            };
+        let input = input_for(
+            "  Review program scope  ",
+            "  Check asset coverage  ",
+            None,
+            None,
+        )
+        .validate()
+        .unwrap();
+        assert_eq!(input.title, "Review program scope");
+        assert_eq!(input.description, "Check asset coverage");
+        assert_eq!(input.status.as_deref(), Some("queued"));
+        assert_eq!(input.priority.as_deref(), Some("normal"));
+        assert_eq!(input.due_date, NaiveDate::from_ymd_opt(2026, 12, 10));
+
+        let input = input_for("Scope review", "", Some(" blocked "), Some(" high "))
+            .validate()
+            .unwrap();
+        assert_eq!(input.status.as_deref(), Some("blocked"));
+        assert_eq!(input.priority.as_deref(), Some("high"));
+
+        assert!(input_for("  ", "", None, None).validate().is_err());
+        assert!(input_for(&"x".repeat(161), "", None, None)
+            .validate()
+            .is_err());
+        assert!(input_for("Task", &"x".repeat(4_001), None, None)
+            .validate()
+            .is_err());
+        assert!(input_for("Task", "", Some("running"), None)
+            .validate()
+            .is_err());
+        assert!(input_for("Task", "", None, Some("critical"))
+            .validate()
+            .is_err());
     }
 
     #[test]

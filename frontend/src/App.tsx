@@ -4,7 +4,6 @@ import {
   Activity,
   ArrowUpRight,
   Bell,
-  Blocks,
   BookOpen,
   Bot,
   ChevronDown,
@@ -37,6 +36,7 @@ import { InfrastructureCenter } from './InfrastructureCenter'
 import { ReportCenter } from './ReportCenter'
 import { ToolchainCenter } from './ToolchainCenter'
 import { TreasuryCenter } from './TreasuryCenter'
+import { WorkflowCenter } from './WorkflowCenter'
 import type {
   AgentStatus,
   Metrics,
@@ -392,11 +392,10 @@ function App() {
             <Landmark size={17} />
             <span>Treasury</span>
           </a>
-          <button className="nav-item disabled flex items-center gap-3" disabled>
-            <Blocks size={17} />
+          <a className="nav-item flex items-center gap-3" href="#workflows">
+            <Workflow size={17} />
             <span>Workflows</span>
-            <span className="nav-soon">SOON</span>
-          </button>
+          </a>
         </nav>
 
         <div className="sidebar-bottom">
@@ -931,6 +930,7 @@ function App() {
           <ToolchainCenter />
           <InfrastructureCenter />
           <TreasuryCenter />
+          <WorkflowCenter />
 
           <footer className="page-footer">
             <span>D4RKF0RGE SECURITY RESEARCH</span>
