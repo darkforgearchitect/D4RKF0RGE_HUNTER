@@ -20,6 +20,15 @@ export interface ProgramFilters {
   max_reward?: number
 }
 
+export interface CreateProgramInput {
+  name: string
+  platform: string
+  category: string
+  reward_max: number | null
+  visibility: string | null
+  status: string
+}
+
 export interface Platform {
   id: string
   name: string

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
   Activity,
   ArrowUpRight,
@@ -16,16 +16,19 @@ import {
   ListFilter,
   LoaderCircle,
   Network,
+  Plus,
   RefreshCw,
   Search,
   Shield,
   ShieldCheck,
   TerminalSquare,
   Workflow,
+  X,
 } from 'lucide-react'
 import { api } from './lib/api'
 import type {
   AgentStatus,
+  CreateProgramInput,
   Metrics,
   Platform,
   Program,
@@ -57,6 +60,15 @@ const EMPTY_FILTERS: DirectoryFilters = {
   visibility: '',
   status: '',
   rewardBand: '',
+}
+
+const EMPTY_NEW_PROGRAM: CreateProgramInput = {
+  name: '',
+  platform: '',
+  category: 'Web',
+  reward_max: null,
+  visibility: 'Public',
+  status: 'active',
 }
 
 const PLATFORM_OPTIONS = [
@@ -119,6 +131,11 @@ function App() {
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [newProgram, setNewProgram] = useState(EMPTY_NEW_PROGRAM)
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [createNotice, setCreateNotice] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -210,6 +227,27 @@ function App() {
       controller.abort()
     }
   }, [filters, query, refreshKey])
+
+  async function handleCreateProgram(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setCreating(true)
+    setCreateError(null)
+    try {
+      await api.createProgram({
+        ...newProgram,
+        name: newProgram.name.trim(),
+        platform: newProgram.platform.trim(),
+      })
+      setNewProgram(EMPTY_NEW_PROGRAM)
+      setCreateOpen(false)
+      setCreateNotice('Program added. It may be outside the current search or filters.')
+      setRefreshKey((current) => current + 1)
+    } catch (error) {
+      setCreateError(messageFrom(error))
+    } finally {
+      setCreating(false)
+    }
+  }
 
   const activeFilterCount = Object.values(filters).filter(Boolean).length
   const platformOptions = [
@@ -411,9 +449,25 @@ function App() {
                 <div>
                   <h2>Program directory</h2>
                 </div>
-                <span className="result-count">
-                  {programsLoading ? 'Loading' : `${programs.length} results`}
-                </span>
+                <div className="panel-actions">
+                  <span className="result-count">
+                    {programsLoading ? 'Loading' : `${programs.length} results`}
+                  </span>
+                  <button
+                    className="add-program-button"
+                    type="button"
+                    aria-expanded={createOpen}
+                    aria-controls="create-program-form"
+                    onClick={() => {
+                      setCreateOpen((open) => !open)
+                      setCreateError(null)
+                      setCreateNotice(null)
+                    }}
+                  >
+                    {createOpen ? <X size={14} /> : <Plus size={14} />}
+                    {createOpen ? 'Close form' : 'Add program'}
+                  </button>
+                </div>
               </div>
 
               <div className="directory-toolbar flex items-center justify-between">
@@ -441,6 +495,149 @@ function App() {
                   {activeFilterCount > 0 && <span className="filter-count">{activeFilterCount}</span>}
                 </button>
               </div>
+
+              {createOpen && (
+                <form
+                  className="create-form"
+                  id="create-program-form"
+                  onSubmit={handleCreateProgram}
+                >
+                  <div className="create-form-heading">
+                    <strong>Add a program</strong>
+                    <span>Save a program record to the directory.</span>
+                  </div>
+                  <div className="create-form-grid">
+                    <label className="filter-control">
+                      <span>PROGRAM NAME</span>
+                      <input
+                        autoFocus
+                        required
+                        value={newProgram.name}
+                        onChange={(event) =>
+                          setNewProgram((current) => ({ ...current, name: event.target.value }))
+                        }
+                        placeholder="Program name"
+                      />
+                    </label>
+                    <label className="filter-control">
+                      <span>PLATFORM</span>
+                      <input
+                        required
+                        list="program-platform-options"
+                        value={newProgram.platform}
+                        onChange={(event) =>
+                          setNewProgram((current) => ({ ...current, platform: event.target.value }))
+                        }
+                        placeholder="Choose or enter a platform"
+                      />
+                      <datalist id="program-platform-options">
+                        {platformOptions.map((platform) => (
+                          <option key={platform} value={platform} />
+                        ))}
+                      </datalist>
+                    </label>
+                    <label className="filter-control">
+                      <span>CATEGORY</span>
+                      <select
+                        required
+                        value={newProgram.category}
+                        onChange={(event) =>
+                          setNewProgram((current) => ({ ...current, category: event.target.value }))
+                        }
+                      >
+                        {CATEGORY_OPTIONS.map((category) => (
+                          <option key={category} value={category}>
+                            {category}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="filter-control">
+                      <span>MAX REWARD</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="2147483647"
+                        step="1"
+                        value={newProgram.reward_max ?? ''}
+                        onChange={(event) =>
+                          setNewProgram((current) => ({
+                            ...current,
+                            reward_max: event.target.value === '' ? null : Number(event.target.value),
+                          }))
+                        }
+                        placeholder="Optional"
+                      />
+                    </label>
+                    <label className="filter-control">
+                      <span>VISIBILITY</span>
+                      <select
+                        value={newProgram.visibility ?? ''}
+                        onChange={(event) =>
+                          setNewProgram((current) => ({
+                            ...current,
+                            visibility: event.target.value || null,
+                          }))
+                        }
+                      >
+                        <option value="">Not specified</option>
+                        {['Public', 'Private', 'Invite Only', 'VDP'].map((visibility) => (
+                          <option key={visibility} value={visibility}>
+                            {visibility}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="filter-control">
+                      <span>STATUS</span>
+                      <select
+                        required
+                        value={newProgram.status}
+                        onChange={(event) =>
+                          setNewProgram((current) => ({ ...current, status: event.target.value }))
+                        }
+                      >
+                        {['active', 'paused', 'inactive'].map((status) => (
+                          <option key={status} value={status}>
+                            {status}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="create-form-footer">
+                    {createError && (
+                      <span className="create-error" role="alert">
+                        Could not add program: {createError}
+                      </span>
+                    )}
+                    <div className="create-form-actions">
+                      <button
+                        className="create-cancel"
+                        type="button"
+                        disabled={creating}
+                        onClick={() => {
+                          setCreateOpen(false)
+                          setNewProgram(EMPTY_NEW_PROGRAM)
+                          setCreateError(null)
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button className="create-submit" type="submit" disabled={creating}>
+                        {creating ? <LoaderCircle className="spin" size={14} /> : <Plus size={14} />}
+                        {creating ? 'Saving' : 'Save program'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {createNotice && (
+                <div className="create-notice" role="status">
+                  {createNotice}
+                </div>
+              )}
 
               {filtersOpen && (
                 <div className="filter-panel" id="program-filters">

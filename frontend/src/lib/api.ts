@@ -1,5 +1,6 @@
 import type {
   AgentStatus,
+  CreateProgramInput,
   Metrics,
   Platform,
   Program,
@@ -7,12 +8,16 @@ import type {
   Toolchain,
 } from '../types'
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal })
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init)
   if (!response.ok) {
     throw new Error(`Request failed (${response.status})`)
   }
   return response.json() as Promise<T>
+}
+
+function get<T>(path: string, signal?: AbortSignal) {
+  return request<T>(path, { signal })
 }
 
 export const api = {
@@ -22,6 +27,13 @@ export const api = {
       if (value !== undefined && value !== '') params.set(key, String(value))
     }
     return get<Program[]>(`/api/programs?${params.toString()}`, signal)
+  },
+  createProgram(input: CreateProgramInput) {
+    return request<Program>('/api/programs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
   },
   platforms(signal?: AbortSignal) {
     return get<Platform[]>('/api/platforms', signal)
