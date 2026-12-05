@@ -150,6 +150,79 @@ export interface AgentStatus {
   status: 'registry_only'
 }
 
+export type WorkflowTaskStatus = 'queued' | 'in_progress' | 'blocked' | 'completed'
+export type WorkflowPriority = 'low' | 'normal' | 'high' | 'urgent'
+
+export interface WorkflowTask {
+  id: string
+  title: string
+  description: string
+  status: WorkflowTaskStatus
+  priority: WorkflowPriority
+  assigned_agent_id: string | null
+  assigned_agent_name: string | null
+  due_date: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface WorkflowCounts {
+  queued: number
+  in_progress: number
+  blocked: number
+  completed: number
+}
+
+export interface WorkflowOverview {
+  tasks: WorkflowTask[]
+  counts: WorkflowCounts
+}
+
+export interface WorkflowWriteInput {
+  title: string
+  description: string
+  status: WorkflowTaskStatus
+  priority: WorkflowPriority
+  assigned_agent_id: string | null
+  due_date: string | null
+}
+
+export type AgentExperienceKind = 'discovery' | 'pattern' | 'lesson' | 'handoff'
+
+export interface AgentExperience {
+  id: string
+  kind: AgentExperienceKind
+  title: string
+  content: string
+  agent_id: string | null
+  agent_name: string | null
+  knowledge_item_id: string | null
+  knowledge_item_title: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentLoungeCounts {
+  total: number
+  discoveries: number
+  patterns: number
+  lessons: number
+  handoffs: number
+}
+
+export interface AgentLoungeOverview {
+  entries: AgentExperience[]
+  counts: AgentLoungeCounts
+}
+
+export interface AgentExperienceWriteInput {
+  kind: AgentExperienceKind
+  title: string
+  content: string
+  agent_id: string | null
+  knowledge_item_id: string | null
+}
+
 export interface ToolStatus {
   name: string
   status: string

@@ -4,7 +4,6 @@ import {
   Activity,
   ArrowUpRight,
   Bell,
-  Blocks,
   BookOpen,
   Bot,
   ChevronDown,
@@ -16,6 +15,7 @@ import {
   Landmark,
   ListFilter,
   LoaderCircle,
+  MessagesSquare,
   Network,
   Pencil,
   Plus,
@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './lib/api'
+import { AgentLounge } from './AgentLounge'
 import { AgentCenter } from './AgentCenter'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
@@ -37,6 +38,7 @@ import { InfrastructureCenter } from './InfrastructureCenter'
 import { ReportCenter } from './ReportCenter'
 import { ToolchainCenter } from './ToolchainCenter'
 import { TreasuryCenter } from './TreasuryCenter'
+import { WorkflowCenter } from './WorkflowCenter'
 import type {
   AgentStatus,
   Metrics,
@@ -366,6 +368,10 @@ function App() {
             <Bot size={17} />
             <span>Agent registry</span>
           </a>
+          <a className="nav-item flex items-center gap-3" href="#agent-lounge">
+            <MessagesSquare size={17} />
+            <span>Agent Lounge</span>
+          </a>
           <a className="nav-item flex items-center gap-3" href="#knowledge">
             <BookOpen size={17} />
             <span>Knowledge library</span>
@@ -392,11 +398,10 @@ function App() {
             <Landmark size={17} />
             <span>Treasury</span>
           </a>
-          <button className="nav-item disabled flex items-center gap-3" disabled>
-            <Blocks size={17} />
+          <a className="nav-item flex items-center gap-3" href="#workflows">
+            <Workflow size={17} />
             <span>Workflows</span>
-            <span className="nav-soon">SOON</span>
-          </button>
+          </a>
         </nav>
 
         <div className="sidebar-bottom">
@@ -925,12 +930,14 @@ function App() {
           </div>
 
           <AgentCenter />
+          <AgentLounge />
           <KnowledgeCenter />
           <KnowledgeGraph />
           <ReportCenter />
           <ToolchainCenter />
           <InfrastructureCenter />
           <TreasuryCenter />
+          <WorkflowCenter />
 
           <footer className="page-footer">
             <span>D4RKF0RGE SECURITY RESEARCH</span>

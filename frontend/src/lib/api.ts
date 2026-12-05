@@ -1,5 +1,8 @@
 import type {
   Agent,
+  AgentExperience,
+  AgentExperienceWriteInput,
+  AgentLoungeOverview,
   AgentWriteInput,
   AgentStatus,
   KnowledgeItem,
@@ -19,6 +22,9 @@ import type {
   TreasuryEntry,
   TreasuryEntryInput,
   TreasuryOverview,
+  WorkflowOverview,
+  WorkflowTask,
+  WorkflowWriteInput,
 } from '../types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -152,6 +158,31 @@ export const api = {
   agents(signal?: AbortSignal) {
     return get<AgentStatus>('/api/agents', signal)
   },
+  agentLounge(signal?: AbortSignal) {
+    return get<AgentLoungeOverview>('/api/agent-lounge', signal)
+  },
+  createAgentExperience(input: AgentExperienceWriteInput) {
+    return request<AgentExperience>('/api/agent-lounge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateAgentExperience(id: string, input: AgentExperienceWriteInput) {
+    return request<AgentExperience>(`/api/agent-lounge/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteAgentExperience(id: string) {
+    const response = await fetch(`/api/agent-lounge/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
   createAgent(input: AgentWriteInput) {
     return request<Agent>('/api/agents', {
       method: 'POST',
@@ -168,6 +199,31 @@ export const api = {
   },
   async deleteAgent(id: string) {
     const response = await fetch(`/api/agents/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  workflows(signal?: AbortSignal) {
+    return get<WorkflowOverview>('/api/workflows', signal)
+  },
+  createWorkflow(input: WorkflowWriteInput) {
+    return request<WorkflowTask>('/api/workflows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateWorkflow(id: string, input: WorkflowWriteInput) {
+    return request<WorkflowTask>(`/api/workflows/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteWorkflow(id: string) {
+    const response = await fetch(`/api/workflows/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
     if (!response.ok) {

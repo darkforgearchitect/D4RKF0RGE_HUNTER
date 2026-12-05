@@ -19,6 +19,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .parse()?;
     let address = SocketAddr::new(host.parse()?, port);
     let database_url = env::var("DATABASE_URL")?;
+    let mcp_token = env::var("MCP_API_TOKEN").ok();
     let pool = PgPoolOptions::new()
         .max_connections(10)
         .connect(&database_url)
@@ -28,7 +29,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(address).await?;
 
     tracing::info!(%address, "D4RKF0RGE API listening");
-    axum::serve(listener, app(AppState::new(pool)))
+    axum::serve(listener, app(AppState::new(pool).with_mcp_token(mcp_token)))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
