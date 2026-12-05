@@ -1,10 +1,10 @@
 import type {
   AgentStatus,
-  CreateProgramInput,
   Metrics,
   Platform,
   Program,
   ProgramFilters,
+  ProgramWriteInput,
   Toolchain,
 } from '../types'
 
@@ -28,12 +28,27 @@ export const api = {
     }
     return get<Program[]>(`/api/programs?${params.toString()}`, signal)
   },
-  createProgram(input: CreateProgramInput) {
+  createProgram(input: ProgramWriteInput) {
     return request<Program>('/api/programs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     })
+  },
+  updateProgram(id: string, input: ProgramWriteInput) {
+    return request<Program>(`/api/programs/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteProgram(id: string) {
+    const response = await fetch(`/api/programs/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
   },
   platforms(signal?: AbortSignal) {
     return get<Platform[]>('/api/platforms', signal)

@@ -20,7 +20,7 @@ export interface ProgramFilters {
   max_reward?: number
 }
 
-export interface CreateProgramInput {
+export interface ProgramWriteInput {
   name: string
   platform: string
   category: string

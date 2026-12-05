@@ -16,23 +16,26 @@ import {
   ListFilter,
   LoaderCircle,
   Network,
+  Pencil,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Shield,
   ShieldCheck,
   TerminalSquare,
+  Trash2,
   Workflow,
   X,
 } from 'lucide-react'
 import { api } from './lib/api'
 import type {
   AgentStatus,
-  CreateProgramInput,
   Metrics,
   Platform,
   Program,
   ProgramFilters as ApiProgramFilters,
+  ProgramWriteInput,
   Toolchain,
 } from './types'
 import './App.css'
@@ -62,7 +65,7 @@ const EMPTY_FILTERS: DirectoryFilters = {
   rewardBand: '',
 }
 
-const EMPTY_NEW_PROGRAM: CreateProgramInput = {
+const EMPTY_NEW_PROGRAM: ProgramWriteInput = {
   name: '',
   platform: '',
   category: 'Web',
@@ -133,9 +136,12 @@ function App() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [newProgram, setNewProgram] = useState(EMPTY_NEW_PROGRAM)
-  const [creating, setCreating] = useState(false)
-  const [createError, setCreateError] = useState<string | null>(null)
-  const [createNotice, setCreateNotice] = useState<string | null>(null)
+  const [editingProgramId, setEditingProgramId] = useState<string | null>(null)
+  const [savingProgram, setSavingProgram] = useState(false)
+  const [deletingProgramId, setDeletingProgramId] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [programNotice, setProgramNotice] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -228,24 +234,76 @@ function App() {
     }
   }, [filters, query, refreshKey])
 
-  async function handleCreateProgram(event: FormEvent<HTMLFormElement>) {
+  function handleEditProgram(program: Program) {
+    setNewProgram({
+      name: program.name,
+      platform: program.platform,
+      category: program.category,
+      reward_max: program.reward_max,
+      visibility: program.visibility,
+      status: program.status,
+    })
+    setEditingProgramId(program.id)
+    setCreateOpen(true)
+    setFormError(null)
+    setActionError(null)
+    setProgramNotice(null)
+  }
+
+  async function handleSaveProgram(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setCreating(true)
-    setCreateError(null)
+    setSavingProgram(true)
+    setFormError(null)
+    setActionError(null)
+    setProgramNotice(null)
+    const editingId = editingProgramId
+    const input = {
+      ...newProgram,
+      name: newProgram.name.trim(),
+      platform: newProgram.platform.trim(),
+    }
     try {
-      await api.createProgram({
-        ...newProgram,
-        name: newProgram.name.trim(),
-        platform: newProgram.platform.trim(),
-      })
+      if (editingId) {
+        await api.updateProgram(editingId, input)
+      } else {
+        await api.createProgram(input)
+      }
       setNewProgram(EMPTY_NEW_PROGRAM)
+      setEditingProgramId(null)
       setCreateOpen(false)
-      setCreateNotice('Program added. It may be outside the current search or filters.')
+      setProgramNotice(
+        editingId
+          ? 'Program updated. It may be outside the current search or filters.'
+          : 'Program added. It may be outside the current search or filters.',
+      )
       setRefreshKey((current) => current + 1)
     } catch (error) {
-      setCreateError(messageFrom(error))
+      setFormError(messageFrom(error))
     } finally {
-      setCreating(false)
+      setSavingProgram(false)
+    }
+  }
+
+  async function handleDeleteProgram(program: Program) {
+    if (!window.confirm(`Delete "${program.name}"? This cannot be undone.`)) return
+
+    setDeletingProgramId(program.id)
+    setActionError(null)
+    setProgramNotice(null)
+    try {
+      await api.deleteProgram(program.id)
+      setPrograms((current) => current.filter((entry) => entry.id !== program.id))
+      setProgramNotice(`Deleted ${program.name}.`)
+      if (editingProgramId === program.id) {
+        setCreateOpen(false)
+        setEditingProgramId(null)
+        setNewProgram(EMPTY_NEW_PROGRAM)
+      }
+      setRefreshKey((current) => current + 1)
+    } catch (error) {
+      setActionError(`Could not delete ${program.name}: ${messageFrom(error)}`)
+    } finally {
+      setDeletingProgramId(null)
     }
   }
 
@@ -458,10 +516,14 @@ function App() {
                     type="button"
                     aria-expanded={createOpen}
                     aria-controls="create-program-form"
+                    disabled={savingProgram}
                     onClick={() => {
                       setCreateOpen((open) => !open)
-                      setCreateError(null)
-                      setCreateNotice(null)
+                      setEditingProgramId(null)
+                      setNewProgram(EMPTY_NEW_PROGRAM)
+                      setFormError(null)
+                      setActionError(null)
+                      setProgramNotice(null)
                     }}
                   >
                     {createOpen ? <X size={14} /> : <Plus size={14} />}
@@ -500,11 +562,15 @@ function App() {
                 <form
                   className="create-form"
                   id="create-program-form"
-                  onSubmit={handleCreateProgram}
+                  onSubmit={handleSaveProgram}
                 >
                   <div className="create-form-heading">
-                    <strong>Add a program</strong>
-                    <span>Save a program record to the directory.</span>
+                    <strong>{editingProgramId ? 'Edit program' : 'Add a program'}</strong>
+                    <span>
+                      {editingProgramId
+                        ? 'Update this program record in the directory.'
+                        : 'Save a program record to the directory.'}
+                    </span>
                   </div>
                   <div className="create-form-grid">
                     <label className="filter-control">
@@ -606,36 +672,52 @@ function App() {
                     </label>
                   </div>
                   <div className="create-form-footer">
-                    {createError && (
+                    {formError && (
                       <span className="create-error" role="alert">
-                        Could not add program: {createError}
+                        Could not save program: {formError}
                       </span>
                     )}
                     <div className="create-form-actions">
                       <button
                         className="create-cancel"
                         type="button"
-                        disabled={creating}
+                        disabled={savingProgram}
                         onClick={() => {
                           setCreateOpen(false)
+                          setEditingProgramId(null)
                           setNewProgram(EMPTY_NEW_PROGRAM)
-                          setCreateError(null)
+                          setFormError(null)
                         }}
                       >
                         Cancel
                       </button>
-                      <button className="create-submit" type="submit" disabled={creating}>
-                        {creating ? <LoaderCircle className="spin" size={14} /> : <Plus size={14} />}
-                        {creating ? 'Saving' : 'Save program'}
+                      <button className="create-submit" type="submit" disabled={savingProgram}>
+                        {savingProgram ? (
+                          <LoaderCircle className="spin" size={14} />
+                        ) : editingProgramId ? (
+                          <Save size={14} />
+                        ) : (
+                          <Plus size={14} />
+                        )}
+                        {savingProgram
+                          ? 'Saving'
+                          : editingProgramId
+                            ? 'Save changes'
+                            : 'Save program'}
                       </button>
                     </div>
                   </div>
                 </form>
               )}
 
-              {createNotice && (
+              {programNotice && (
                 <div className="create-notice" role="status">
-                  {createNotice}
+                  {programNotice}
+                </div>
+              )}
+              {actionError && (
+                <div className="create-error program-action-error" role="alert">
+                  {actionError}
                 </div>
               )}
 
@@ -714,7 +796,14 @@ function App() {
                   {!programsLoading && !programsError && programs.length > 0 && (
                     <tbody>
                       {programs.map((program) => (
-                        <ProgramRow key={program.id} program={program} />
+                        <ProgramRow
+                          key={program.id}
+                          program={program}
+                          busy={savingProgram || deletingProgramId !== null}
+                          deleting={deletingProgramId === program.id}
+                          onEdit={handleEditProgram}
+                          onDelete={handleDeleteProgram}
+                        />
                       ))}
                     </tbody>
                   )}
@@ -894,7 +983,19 @@ function FilterSelect({
   )
 }
 
-function ProgramRow({ program }: { program: Program }) {
+function ProgramRow({
+  program,
+  busy,
+  deleting,
+  onEdit,
+  onDelete,
+}: {
+  program: Program
+  busy: boolean
+  deleting: boolean
+  onEdit: (program: Program) => void
+  onDelete: (program: Program) => void
+}) {
   return (
     <tr>
       <td>
@@ -921,9 +1022,32 @@ function ProgramRow({ program }: { program: Program }) {
         </span>
       </td>
       <td>
-        <button className="row-action" type="button" aria-label={`Open ${program.name}`} disabled>
-          <ArrowUpRight size={15} />
-        </button>
+        <div className="program-row-actions">
+          <button
+            className="row-action"
+            type="button"
+            aria-label={`Edit ${program.name}`}
+            title={`Edit ${program.name}`}
+            disabled={busy}
+            onClick={() => onEdit(program)}
+          >
+            <Pencil size={14} />
+          </button>
+          <button
+            className="row-action danger"
+            type="button"
+            aria-label={`Delete ${program.name}`}
+            title={`Delete ${program.name}`}
+            disabled={busy}
+            onClick={() => onDelete(program)}
+          >
+            {deleting ? (
+              <LoaderCircle className="spin" size={14} />
+            ) : (
+              <Trash2 size={14} />
+            )}
+          </button>
+        </div>
       </td>
     </tr>
   )

@@ -3,7 +3,8 @@
 The React and TypeScript dashboard is built with Vite and Tailwind CSS. It
 includes the command-center overview, API-backed program search and filters
 (platform, category, visibility, status, reward band), program creation,
-platform counts, and explicit service/readiness states from the API.
+editing and confirmed deletion, platform counts, and explicit service/readiness
+states from the API.
 
 ## Run locally
 
