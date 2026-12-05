@@ -141,8 +141,6 @@ function App() {
     }
   }, [query, refreshKey])
 
-  const activeTools =
-    overview.toolchain?.tools.filter((tool) => tool.status === 'ready').length ?? 0
   const apiConnected =
     overview.metrics !== null ||
     overview.agents !== null ||
@@ -252,7 +250,7 @@ function App() {
               <span className="status-dot" />
               {apiConnected ? 'Systems online' : 'Connecting'}
             </span>
-            <button className="icon-button notification-button" type="button" aria-label="Notifications">
+            <button className="icon-button notification-button" type="button" aria-label="Notifications" disabled>
               <Bell size={17} />
               <i />
             </button>
@@ -323,15 +321,15 @@ function App() {
             />
             <MetricCard
               icon={<Workflow size={17} />}
-              label="Tools available"
+              label="Tools tracked"
               value={
                 overview.loading
                   ? '—'
                   : overview.toolchain
-                    ? `${activeTools}/${overview.toolchain.tools.length}`
+                    ? overview.toolchain.tools.length.toString()
                     : '—'
               }
-              detail={overview.toolchain ? 'Tools awaiting checks' : 'Service unavailable'}
+              detail={overview.toolchain ? 'Readiness checks pending' : 'Service unavailable'}
               tone="orange"
               loading={overview.loading}
             />
@@ -559,7 +557,7 @@ function ProgramRow({ program }: { program: Program }) {
         </span>
       </td>
       <td>
-        <button className="row-action" type="button" aria-label={`Open ${program.name}`}>
+        <button className="row-action" type="button" aria-label={`Open ${program.name}`} disabled>
           <ArrowUpRight size={15} />
         </button>
       </td>

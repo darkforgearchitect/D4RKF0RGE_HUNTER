@@ -1,32 +1,24 @@
-# React + TypeScript + Vite
+# D4RKF0RGE Command Center
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The React and TypeScript dashboard is built with Vite and Tailwind CSS. Its
+first slice includes the command-center overview, program search, platform
+counts, and explicit service/readiness states from the API.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Install Node.js 20.19+ and run `npm install` from `frontend`.
+2. Start the Rust API and PostgreSQL database using
+   [`backend/README.md`](../backend/README.md).
+3. Run `npm run dev` from `frontend` and open the URL printed by Vite.
 
-## React Compiler
+The Vite development server proxies `/api` and `/health` to
+`http://127.0.0.1:8080`. Set `API_PROXY_TARGET` in the frontend environment to
+override this address.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Checks
 
-## Expanding the Oxlint configuration
+- `npm run build` — TypeScript check and production bundle.
+- `npm run lint` — Oxlint.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+The other command-center modules are visible as roadmap items but are not
+implemented yet.
