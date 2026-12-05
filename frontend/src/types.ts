@@ -158,3 +158,51 @@ export interface ToolStatus {
 export interface Toolchain {
   tools: ToolStatus[]
 }
+
+export type TreasuryDirection = 'income' | 'expense'
+export type TreasuryReconciliationStatus = 'pending' | 'reconciled'
+
+export interface TreasuryEntry {
+  id: string
+  entry_date: string
+  direction: TreasuryDirection
+  amount: string
+  currency: string
+  category: string
+  reference: string | null
+  memo: string | null
+  reconciliation_status: TreasuryReconciliationStatus
+  created_at: string
+}
+
+export interface TreasuryTotal {
+  currency: string
+  income: string
+  expense: string
+  net: string
+  pending_entries: number
+}
+
+export interface TreasuryAuditEvent {
+  id: string
+  entry_id: string
+  action: 'created' | 'reconciled'
+  details: Record<string, unknown>
+  created_at: string
+}
+
+export interface TreasuryOverview {
+  entries: TreasuryEntry[]
+  totals: TreasuryTotal[]
+  audit_events: TreasuryAuditEvent[]
+}
+
+export interface TreasuryEntryInput {
+  entry_date: string
+  direction: TreasuryDirection
+  amount: string
+  currency: string
+  category: string
+  reference: string | null
+  memo: string | null
+}

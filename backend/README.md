@@ -26,6 +26,16 @@ be exposed to an untrusted network.
   persisted.
 - `GET /api/toolchain` — returns the static tool catalog with each tool marked
   `not_checked`; it does not inspect installed binaries or start tool processes.
+- `GET /api/treasury` — returns the newest 100 ledger entries, lifetime totals
+  grouped by currency, and the newest 50 audit events.
+- `POST /api/treasury/entries` — append a manual income or expense record.
+  Amounts must be positive with at most two decimal places; currency is a
+  three-letter code, normalized to uppercase. Each record is immutable after
+  creation; corrections should be entered as a separate offsetting record.
+- `POST /api/treasury/entries/{id}/reconcile` — mark a pending record as
+  reconciled. Record creation and reconciliation each produce an audit event.
+  These endpoints record bookkeeping only; they do not move funds or identify
+  an individual actor because authentication is not yet implemented.
 - `GET /api/agents` — list registered agent profiles. The response is marked
   `registry_only`; this endpoint does not execute agents or report runtime
   activity.

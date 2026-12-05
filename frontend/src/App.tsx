@@ -13,6 +13,7 @@ import {
   Database,
   FileText,
   LayoutDashboard,
+  Landmark,
   ListFilter,
   LoaderCircle,
   Network,
@@ -35,6 +36,7 @@ import { KnowledgeGraph } from './KnowledgeGraph'
 import { InfrastructureCenter } from './InfrastructureCenter'
 import { ReportCenter } from './ReportCenter'
 import { ToolchainCenter } from './ToolchainCenter'
+import { TreasuryCenter } from './TreasuryCenter'
 import type {
   AgentStatus,
   Metrics,
@@ -385,6 +387,10 @@ function App() {
           <a className="nav-item flex items-center gap-3" href="#infrastructure">
             <Activity size={17} />
             <span>Infrastructure</span>
+          </a>
+          <a className="nav-item flex items-center gap-3" href="#treasury">
+            <Landmark size={17} />
+            <span>Treasury</span>
           </a>
           <button className="nav-item disabled flex items-center gap-3" disabled>
             <Blocks size={17} />
@@ -924,6 +930,7 @@ function App() {
           <ReportCenter />
           <ToolchainCenter />
           <InfrastructureCenter />
+          <TreasuryCenter />
 
           <footer className="page-footer">
             <span>D4RKF0RGE SECURITY RESEARCH</span>

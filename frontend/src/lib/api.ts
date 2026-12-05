@@ -16,6 +16,9 @@ import type {
   Report,
   ReportWriteInput,
   Toolchain,
+  TreasuryEntry,
+  TreasuryEntryInput,
+  TreasuryOverview,
 } from '../types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -173,5 +176,21 @@ export const api = {
   },
   toolchain(signal?: AbortSignal) {
     return get<Toolchain>('/api/toolchain', signal)
+  },
+  treasury(signal?: AbortSignal) {
+    return get<TreasuryOverview>('/api/treasury', signal)
+  },
+  createTreasuryEntry(input: TreasuryEntryInput) {
+    return request<TreasuryEntry>('/api/treasury/entries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  reconcileTreasuryEntry(id: string) {
+    return request<TreasuryEntry>(
+      `/api/treasury/entries/${encodeURIComponent(id)}/reconcile`,
+      { method: 'POST' },
+    )
   },
 }

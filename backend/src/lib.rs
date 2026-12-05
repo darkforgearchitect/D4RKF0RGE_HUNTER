@@ -4,10 +4,10 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{delete, get},
+    routing::{delete, get, post},
     Json, Router,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use sysinfo::{Disks, System};
@@ -57,6 +57,12 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/api/reports/{id}",
             get(get_report).put(update_report).delete(delete_report),
+        )
+        .route("/api/treasury", get(treasury_overview))
+        .route("/api/treasury/entries", post(create_treasury_entry))
+        .route(
+            "/api/treasury/entries/{id}/reconcile",
+            post(reconcile_treasury_entry),
         )
         .route(
             "/api/knowledge-items",
@@ -858,6 +864,284 @@ async fn delete_report(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct TreasuryEntry {
+    id: Uuid,
+    entry_date: NaiveDate,
+    direction: String,
+    amount: String,
+    currency: String,
+    category: String,
+    reference: Option<String>,
+    memo: Option<String>,
+    reconciliation_status: String,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct TreasuryTotal {
+    currency: String,
+    income: String,
+    expense: String,
+    net: String,
+    pending_entries: i64,
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct TreasuryAuditEvent {
+    id: Uuid,
+    entry_id: Uuid,
+    action: String,
+    details: sqlx::types::Json<serde_json::Value>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+struct TreasuryOverview {
+    entries: Vec<TreasuryEntry>,
+    totals: Vec<TreasuryTotal>,
+    audit_events: Vec<TreasuryAuditEvent>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TreasuryEntryInput {
+    entry_date: String,
+    direction: String,
+    amount: String,
+    currency: String,
+    category: String,
+    reference: Option<String>,
+    memo: Option<String>,
+}
+
+impl TreasuryEntryInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let entry_date =
+            NaiveDate::parse_from_str(self.entry_date.trim(), "%Y-%m-%d").map_err(|_| {
+                ApiError::BadRequest("entry_date must use YYYY-MM-DD format".to_owned())
+            })?;
+        let direction = self.direction.trim();
+        if !matches!(direction, "income" | "expense") {
+            return Err(ApiError::BadRequest(
+                "direction must be income or expense".to_owned(),
+            ));
+        }
+
+        let amount = normalize_treasury_amount(&self.amount).ok_or_else(|| {
+            ApiError::BadRequest(
+                "amount must be positive and have no more than two decimal places".to_owned(),
+            )
+        })?;
+        let currency = self.currency.trim().to_ascii_uppercase();
+        if currency.len() != 3 || !currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
+            return Err(ApiError::BadRequest(
+                "currency must be a three-letter code".to_owned(),
+            ));
+        }
+
+        let category = self.category.trim();
+        if category.is_empty() || category.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "category must be between 1 and 80 characters".to_owned(),
+            ));
+        }
+        let reference = normalize_optional_text(self.reference, 120, "reference")?;
+        let memo = normalize_optional_text(self.memo, 4000, "memo")?;
+
+        Ok(Self {
+            entry_date: entry_date.to_string(),
+            direction: direction.to_owned(),
+            amount,
+            currency,
+            category: category.to_owned(),
+            reference,
+            memo,
+        })
+    }
+}
+
+fn normalize_treasury_amount(value: &str) -> Option<String> {
+    let value = value.trim();
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    if whole.is_empty()
+        || whole.len() > 16
+        || fraction.len() > 2
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let fraction = format!("{fraction:0<2}");
+    if whole == "0" && fraction == "00" {
+        return None;
+    }
+    Some(format!("{whole}.{fraction}"))
+}
+
+fn normalize_optional_text(
+    value: Option<String>,
+    max_length: usize,
+    field: &'static str,
+) -> Result<Option<String>, ApiError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    if value.chars().count() > max_length {
+        return Err(ApiError::BadRequest(format!(
+            "{field} must not exceed {max_length} characters"
+        )));
+    }
+    Ok((!value.is_empty()).then(|| value.to_owned()))
+}
+
+fn treasury_audit_details(entry: &TreasuryEntry) -> serde_json::Value {
+    serde_json::json!({
+        "entry_date": entry.entry_date,
+        "direction": entry.direction,
+        "amount": entry.amount,
+        "currency": entry.currency,
+        "category": entry.category,
+        "reconciliation_status": entry.reconciliation_status,
+    })
+}
+
+async fn treasury_overview(
+    State(state): State<AppState>,
+) -> Result<Json<TreasuryOverview>, ApiError> {
+    let entries = sqlx::query_as::<_, TreasuryEntry>(
+        r#"
+        SELECT id, entry_date, direction, amount::text AS amount, currency::text AS currency,
+               category, reference, memo, reconciliation_status, created_at
+        FROM treasury_entries
+        ORDER BY entry_date DESC, created_at DESC, id
+        LIMIT 100
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let totals = sqlx::query_as::<_, TreasuryTotal>(
+        r#"
+        SELECT currency::text AS currency,
+               COALESCE(SUM(amount) FILTER (WHERE direction = 'income'), 0)::text AS income,
+               COALESCE(SUM(amount) FILTER (WHERE direction = 'expense'), 0)::text AS expense,
+               (
+                   COALESCE(SUM(amount) FILTER (WHERE direction = 'income'), 0)
+                   - COALESCE(SUM(amount) FILTER (WHERE direction = 'expense'), 0)
+               )::text AS net,
+               COUNT(*) FILTER (WHERE reconciliation_status = 'pending') AS pending_entries
+        FROM treasury_entries
+        GROUP BY currency
+        ORDER BY currency
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let audit_events = sqlx::query_as::<_, TreasuryAuditEvent>(
+        r#"
+        SELECT id, entry_id, action, details, created_at
+        FROM treasury_audit_events
+        ORDER BY created_at DESC, id
+        LIMIT 50
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(TreasuryOverview {
+        entries,
+        totals,
+        audit_events,
+    }))
+}
+
+async fn create_treasury_entry(
+    State(state): State<AppState>,
+    Json(input): Json<TreasuryEntryInput>,
+) -> Result<(StatusCode, Json<TreasuryEntry>), ApiError> {
+    let input = input.validate()?;
+    let entry_date = NaiveDate::parse_from_str(&input.entry_date, "%Y-%m-%d")
+        .map_err(|_| ApiError::BadRequest("entry_date must use YYYY-MM-DD format".to_owned()))?;
+    let mut transaction = state.pool.begin().await?;
+    let entry = sqlx::query_as::<_, TreasuryEntry>(
+        r#"
+        INSERT INTO treasury_entries
+            (id, entry_date, direction, amount, currency, category, reference, memo)
+        VALUES ($1, $2, $3, $4::numeric, $5, $6, $7, $8)
+        RETURNING id, entry_date, direction, amount::text AS amount, currency::text AS currency,
+                  category, reference, memo, reconciliation_status, created_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(entry_date)
+    .bind(&input.direction)
+    .bind(&input.amount)
+    .bind(&input.currency)
+    .bind(&input.category)
+    .bind(&input.reference)
+    .bind(&input.memo)
+    .fetch_one(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO treasury_audit_events (id, entry_id, action, details) VALUES ($1, $2, 'created', $3)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(entry.id)
+    .bind(sqlx::types::Json(treasury_audit_details(&entry)))
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+async fn reconcile_treasury_entry(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<TreasuryEntry>, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    let entry = sqlx::query_as::<_, TreasuryEntry>(
+        r#"
+        UPDATE treasury_entries
+        SET reconciliation_status = 'reconciled'
+        WHERE id = $1 AND reconciliation_status = 'pending'
+        RETURNING id, entry_date, direction, amount::text AS amount, currency::text AS currency,
+                  category, reference, memo, reconciliation_status, created_at
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(entry) = entry else {
+        let status = sqlx::query_scalar::<_, String>(
+            "SELECT reconciliation_status FROM treasury_entries WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        return Err(if status.is_some() {
+            ApiError::Conflict("treasury entry is already reconciled")
+        } else {
+            ApiError::NotFound("treasury entry")
+        });
+    };
+
+    sqlx::query(
+        "INSERT INTO treasury_audit_events (id, entry_id, action, details) VALUES ($1, $2, 'reconciled', $3)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(entry.id)
+    .bind(sqlx::types::Json(treasury_audit_details(&entry)))
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok(Json(entry))
+}
+
 #[derive(Debug, FromRow, Serialize)]
 struct KnowledgeItem {
     id: Uuid,
@@ -1268,7 +1552,7 @@ mod tests {
 
     use super::{
         app, AgentInput, AppState, KnowledgeFilters, KnowledgeItemInput, KnowledgeRelationFilters,
-        KnowledgeRelationInput, ProgramFilters, ProgramInput, ReportInput,
+        KnowledgeRelationInput, ProgramFilters, ProgramInput, ReportInput, TreasuryEntryInput,
     };
 
     async fn get_json(path: &str) -> (u16, Value) {
@@ -1372,6 +1656,29 @@ mod tests {
             offset: None,
         };
         assert!(filters.validate().is_err());
+    }
+
+    #[test]
+    fn treasury_input_normalizes_amount_currency_and_optional_fields() {
+        let input_for = |amount: &str, currency: &str| TreasuryEntryInput {
+            entry_date: "2026-12-05".to_owned(),
+            direction: "income".to_owned(),
+            amount: amount.to_owned(),
+            currency: currency.to_owned(),
+            category: "  Bounty  ".to_owned(),
+            reference: Some("  ".to_owned()),
+            memo: Some("  Quarterly reward  ".to_owned()),
+        };
+        let input = input_for("00012.5", "usd").validate().unwrap();
+        assert_eq!(input.amount, "12.50");
+        assert_eq!(input.currency, "USD");
+        assert_eq!(input.category, "Bounty");
+        assert_eq!(input.reference, None);
+        assert_eq!(input.memo.as_deref(), Some("Quarterly reward"));
+
+        for amount in ["0", "-1", "1.234", "1e3", "10000000000000000.00"] {
+            assert!(input_for(amount, "USD").validate().is_err(), "{amount}");
+        }
     }
 
     #[test]
