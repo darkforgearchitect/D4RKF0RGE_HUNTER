@@ -48,6 +48,11 @@ pub fn app(state: AppState) -> Router {
             "/api/programs/{id}",
             get(get_program).put(update_program).delete(delete_program),
         )
+        .route("/api/reports", get(list_reports).post(create_report))
+        .route(
+            "/api/reports/{id}",
+            get(get_report).put(update_report).delete(delete_report),
+        )
         .route("/api/platforms", get(list_platforms))
         .route("/api/platforms/{id}", get(get_platform))
         .with_state(state)
@@ -388,6 +393,138 @@ async fn delete_program(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct Report {
+    id: Uuid,
+    title: String,
+    body: String,
+    status: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReportInput {
+    title: String,
+    body: String,
+    status: Option<String>,
+}
+
+impl ReportInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err(ApiError::BadRequest("title must not be empty".to_owned()));
+        }
+        if title.chars().count() > 200 {
+            return Err(ApiError::BadRequest(
+                "title must not exceed 200 characters".to_owned(),
+            ));
+        }
+        if self.body.chars().count() > 500_000 {
+            return Err(ApiError::BadRequest(
+                "body must not exceed 500000 characters".to_owned(),
+            ));
+        }
+        let status = self.status.map(|value| value.trim().to_owned());
+        if status
+            .as_deref()
+            .is_some_and(|value| !matches!(value, "draft" | "in_review" | "approved" | "archived"))
+        {
+            return Err(ApiError::BadRequest(
+                "status must be draft, in_review, approved, or archived".to_owned(),
+            ));
+        }
+        Ok(Self {
+            title: title.to_owned(),
+            status,
+            ..self
+        })
+    }
+}
+
+async fn list_reports(State(state): State<AppState>) -> Result<Json<Vec<Report>>, ApiError> {
+    let reports = sqlx::query_as::<_, Report>(
+        "SELECT id, title, body, status, created_at, updated_at FROM reports ORDER BY updated_at DESC, id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(reports))
+}
+
+async fn get_report(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Report>, ApiError> {
+    let report = sqlx::query_as::<_, Report>(
+        "SELECT id, title, body, status, created_at, updated_at FROM reports WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("report"))?;
+    Ok(Json(report))
+}
+
+async fn create_report(
+    State(state): State<AppState>,
+    Json(input): Json<ReportInput>,
+) -> Result<(StatusCode, Json<Report>), ApiError> {
+    let input = input.validate()?;
+    let report = sqlx::query_as::<_, Report>(
+        r#"
+        INSERT INTO reports (id, title, body, status)
+        VALUES ($1, $2, $3, COALESCE($4, 'draft'))
+        RETURNING id, title, body, status, created_at, updated_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.title)
+    .bind(input.body)
+    .bind(input.status)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((StatusCode::CREATED, Json(report)))
+}
+
+async fn update_report(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<ReportInput>,
+) -> Result<Json<Report>, ApiError> {
+    let input = input.validate()?;
+    let report = sqlx::query_as::<_, Report>(
+        r#"
+        UPDATE reports
+        SET title = $2, body = $3, status = COALESCE($4, status), updated_at = NOW()
+        WHERE id = $1
+        RETURNING id, title, body, status, created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(input.title)
+    .bind(input.body)
+    .bind(input.status)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("report"))?;
+    Ok(Json(report))
+}
+
+async fn delete_report(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM reports WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("report"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Debug)]
 enum ApiError {
     BadRequest(String),
@@ -425,7 +562,7 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    use super::{app, AppState, ProgramFilters, ProgramInput};
+    use super::{app, AppState, ProgramFilters, ProgramInput, ReportInput};
 
     async fn get_json(path: &str) -> (u16, Value) {
         let response = app(AppState::test_state())
@@ -525,5 +662,53 @@ mod tests {
             offset: None,
         };
         assert!(filters.validate().is_err());
+    }
+
+    #[test]
+    fn report_input_enforces_title_body_and_status_limits() {
+        let input = ReportInput {
+            title: "  ".to_owned(),
+            body: String::new(),
+            status: Some("draft".to_owned()),
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "x".repeat(201),
+            body: String::new(),
+            status: None,
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "Valid title".to_owned(),
+            body: "x".repeat(500_001),
+            status: None,
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "Finding summary".to_owned(),
+            body: String::new(),
+            status: Some("published".to_owned()),
+        };
+        assert!(input.validate().is_err());
+
+        let input = ReportInput {
+            title: "x".repeat(200),
+            body: "x".repeat(500_000),
+            status: None,
+        };
+        assert!(input.validate().is_ok());
+
+        let input = ReportInput {
+            title: "  Finding summary  ".to_owned(),
+            body: "## Summary".to_owned(),
+            status: Some("in_review".to_owned()),
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.title, "Finding summary");
+        assert_eq!(input.status.as_deref(), Some("in_review"));
     }
 }

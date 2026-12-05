@@ -22,5 +22,6 @@ override this address.
 - `npm run build` — TypeScript check and production bundle.
 - `npm run lint` — Oxlint.
 
-The other command-center modules are visible as roadmap items but are not
-implemented yet.
+The Reporting Center supports saved report drafts with Markdown content and
+draft, in-review, approved, and archived statuses. Other command-center modules
+remain roadmap items.

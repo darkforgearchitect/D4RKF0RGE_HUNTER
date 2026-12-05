@@ -5,6 +5,8 @@ import type {
   Program,
   ProgramFilters,
   ProgramWriteInput,
+  Report,
+  ReportWriteInput,
   Toolchain,
 } from '../types'
 
@@ -44,6 +46,31 @@ export const api = {
   },
   async deleteProgram(id: string) {
     const response = await fetch(`/api/programs/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  reports(signal?: AbortSignal) {
+    return get<Report[]>('/api/reports', signal)
+  },
+  createReport(input: ReportWriteInput) {
+    return request<Report>('/api/reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateReport(id: string, input: ReportWriteInput) {
+    return request<Report>(`/api/reports/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteReport(id: string) {
+    const response = await fetch(`/api/reports/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
     if (!response.ok) {

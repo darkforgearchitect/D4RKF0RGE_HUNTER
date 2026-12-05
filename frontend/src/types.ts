@@ -36,6 +36,23 @@ export interface Platform {
   status: string
 }
 
+export type ReportStatus = 'draft' | 'in_review' | 'approved' | 'archived'
+
+export interface Report {
+  id: string
+  title: string
+  body: string
+  status: ReportStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface ReportWriteInput {
+  title: string
+  body: string
+  status: ReportStatus
+}
+
 export interface Metrics {
   uptime_seconds: number
   telemetry: {

@@ -32,7 +32,15 @@ be exposed to an untrusted network.
   Update requests use the same fields as create; omitted `status` preserves
   the current status.
 - `GET /api/platforms` and `GET /api/platforms/{id}` — list registered
-  platforms or retrieve one by UUID.
+  platforms or retrieve one by UUID. The initial catalog is seeded with the
+  platforms available in the Program Directory.
+- `GET /api/reports` and `GET /api/reports/{id}` — list report drafts or
+  retrieve one by UUID.
+- `POST /api/reports` and `PUT /api/reports/{id}` — create or update a report
+  title, Markdown body (up to 500,000 characters), and lifecycle status
+  (`draft`, `in_review`, `approved`, or `archived`). Titles are required and
+  limited to 200 characters.
+- `DELETE /api/reports/{id}` — delete a report by UUID.
 
 Validated input errors return `400`; malformed or incomplete JSON is rejected
 by Axum with `422`. Missing programs return `404`, and database failures return
