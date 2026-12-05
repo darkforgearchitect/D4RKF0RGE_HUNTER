@@ -3,6 +3,9 @@ import type {
   KnowledgeItem,
   KnowledgeItemFilters,
   KnowledgeItemWriteInput,
+  KnowledgeRelation,
+  KnowledgeRelationFilters,
+  KnowledgeRelationWriteInput,
   Metrics,
   Platform,
   Program,
@@ -105,6 +108,30 @@ export const api = {
   },
   async deleteKnowledgeItem(id: string) {
     const response = await fetch(`/api/knowledge-items/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  knowledgeRelations(filters: KnowledgeRelationFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams({ limit: String(filters.limit ?? 100) })
+    for (const [key, value] of Object.entries(filters)) {
+      if (key !== 'limit' && value !== undefined && value !== '') {
+        params.set(key, String(value))
+      }
+    }
+    return get<KnowledgeRelation[]>(`/api/knowledge-relations?${params.toString()}`, signal)
+  },
+  createKnowledgeRelation(input: KnowledgeRelationWriteInput) {
+    return request<KnowledgeRelation>('/api/knowledge-relations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteKnowledgeRelation(id: string) {
+    const response = await fetch(`/api/knowledge-relations/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
     if (!response.ok) {

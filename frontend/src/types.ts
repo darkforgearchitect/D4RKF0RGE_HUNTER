@@ -75,6 +75,27 @@ export interface KnowledgeItemWriteInput {
   tags: string[]
 }
 
+export interface KnowledgeRelation {
+  id: string
+  source_id: string
+  source_title: string | null
+  target_id: string
+  target_title: string | null
+  relation: string
+}
+
+export interface KnowledgeRelationFilters {
+  item_id?: string
+  limit?: number
+  offset?: number
+}
+
+export interface KnowledgeRelationWriteInput {
+  source_id: string
+  target_id: string
+  relation: string
+}
+
 export interface Metrics {
   uptime_seconds: number
   telemetry: {

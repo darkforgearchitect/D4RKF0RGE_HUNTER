@@ -49,7 +49,16 @@ be exposed to an untrusted network.
   (maximum 200 characters), summaries are limited to 20,000 characters, and
   categories are limited to 80 characters. Each item supports up to 20 tags
   with a maximum of 40 characters each.
+- `GET /api/knowledge-relations` — list knowledge relationships, optionally
+  filtered by `item_id`; `limit` is 1-200 (default 100) and `offset` defaults
+  to 0.
+- `POST /api/knowledge-relations` and `DELETE /api/knowledge-relations/{id}` —
+  create or remove a directed relationship between two knowledge items.
+  Relationships cannot point to the same item, and labels are required with
+  an 80-character maximum. Duplicate links return `409`; deleting a knowledge
+  item removes its associated relationships.
 
 Validated input errors return `400`; malformed or incomplete JSON is rejected
-by Axum with `422`. Missing programs return `404`, and database failures return
+by Axum with `422`. Missing programs, knowledge items, and relationships return
+`404`; duplicate knowledge relationships return `409`. Database failures return
 a generic `500` response while the underlying error is logged.

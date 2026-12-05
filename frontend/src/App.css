@@ -2017,6 +2017,274 @@
   font-size: 8px;
 }
 
+.knowledge-graph {
+  margin-top: 16px;
+  scroll-margin-top: 70px;
+}
+
+.knowledge-graph-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 17px 15px;
+  border-bottom: 1px solid #242630;
+}
+
+.knowledge-graph-header h2 {
+  margin: 5px 0 0;
+  color: #e6e5ec;
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+.knowledge-graph-header p {
+  margin: 5px 0 0;
+  color: #858894;
+  font-size: 9px;
+}
+
+.knowledge-graph-count {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  color: #a7a4b4;
+  font-size: 9px;
+}
+
+.knowledge-graph-count svg {
+  color: #a993f1;
+}
+
+.knowledge-graph-map {
+  display: flex;
+  min-height: 270px;
+  align-items: center;
+  justify-content: center;
+  overflow-x: auto;
+  padding: 12px 16px;
+  border-bottom: 1px solid #242630;
+}
+
+.knowledge-graph-svg {
+  display: block;
+  width: min(100%, 800px);
+  min-width: 680px;
+  height: auto;
+}
+
+.knowledge-graph-arrow {
+  fill: #8e78dc;
+}
+
+.knowledge-graph-edge {
+  stroke: #625a7b;
+  stroke-width: 1.5;
+}
+
+.knowledge-graph-edge-label {
+  fill: #b7aecf;
+  font-size: 10px;
+  paint-order: stroke;
+  stroke: #11131a;
+  stroke-linejoin: round;
+  stroke-width: 5px;
+}
+
+.knowledge-graph-node rect {
+  fill: #191b24;
+  stroke: #484153;
+  stroke-width: 1.3px;
+}
+
+.knowledge-graph-node text {
+  fill: #e4e1ed;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.knowledge-graph-empty {
+  display: flex;
+  min-height: 220px;
+  max-width: 360px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: #8a8b98;
+  text-align: center;
+}
+
+.knowledge-graph-empty svg {
+  color: #a993f1;
+}
+
+.knowledge-graph-empty strong {
+  color: #d3d0dc;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.knowledge-graph-empty span {
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.knowledge-graph-limit,
+.knowledge-graph-hint {
+  margin: 0;
+  color: #858894;
+  font-size: 9px;
+}
+
+.knowledge-graph-limit {
+  text-align: center;
+}
+
+.knowledge-graph-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px 17px;
+  border-bottom: 1px solid #242630;
+}
+
+.knowledge-graph-form-heading h3,
+.knowledge-graph-list-heading h3 {
+  margin: 0;
+  color: #d9d7e2;
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.knowledge-graph-form-heading p {
+  margin: 5px 0 0;
+  color: #858894;
+  font-size: 9px;
+}
+
+.knowledge-graph-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.8fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.knowledge-graph-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.knowledge-graph-field > span {
+  color: #777a87;
+  font-size: 7px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+}
+
+.knowledge-graph-field input,
+.knowledge-graph-field select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #2a2d37;
+  border-radius: 5px;
+  color: #c4c2cd;
+  background: #171920;
+  font-size: 9px;
+}
+
+.knowledge-graph-field input:focus-visible,
+.knowledge-graph-field select:focus-visible,
+.knowledge-graph-delete:focus-visible {
+  outline: 2px solid #8e78dc;
+  outline-offset: 1px;
+}
+
+.knowledge-graph-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.knowledge-graph-relation-list {
+  padding: 14px 17px 16px;
+}
+
+.knowledge-graph-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+}
+
+.knowledge-graph-list-heading span {
+  color: #a5a3b0;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.knowledge-graph-relation-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.knowledge-graph-relation-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid #20222b;
+}
+
+.knowledge-graph-item-label {
+  overflow: hidden;
+  color: #c7c5d0;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowledge-graph-relation-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #aaa1c1;
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-graph-relation-label svg {
+  flex: 0 0 auto;
+  color: #8e78dc;
+}
+
+.knowledge-graph-delete {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid #33303c;
+  border-radius: 5px;
+  color: #c18b91;
+  background: #19171d;
+}
+
+.knowledge-graph-delete:hover:not(:disabled) {
+  border-color: #76434b;
+  color: #e1a0a6;
+}
+
+.knowledge-graph-delete:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 @media (max-width: 760px) {
   .report-workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -2053,6 +2321,16 @@
 
   .knowledge-filter {
     width: 100%;
+  }
+
+  .knowledge-graph-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .knowledge-graph-form,
+  .knowledge-graph-relation-list {
+    padding-right: 13px;
+    padding-left: 13px;
   }
 
   .filter-panel {
@@ -2143,6 +2421,34 @@
 
   .knowledge-editor {
     padding: 13px;
+  }
+
+  .knowledge-graph-header {
+    align-items: flex-start;
+    flex-direction: column;
+    padding-right: 13px;
+    padding-left: 13px;
+  }
+
+  .knowledge-graph-map {
+    justify-content: flex-start;
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+
+  .knowledge-graph-svg {
+    min-width: 560px;
+  }
+
+  .knowledge-graph-relation-list li {
+    grid-template-columns: minmax(0, 1fr) minmax(80px, auto) minmax(0, 1fr) 28px;
+    gap: 5px;
+  }
+
+  .knowledge-graph-relation-label {
+    justify-content: center;
+    gap: 2px;
+    text-align: center;
   }
 
   .knowledge-field-grid {

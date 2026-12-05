@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{delete, get},
     Json, Router,
 };
 use chrono::{DateTime, Utc};
@@ -62,6 +62,14 @@ pub fn app(state: AppState) -> Router {
             get(get_knowledge_item)
                 .put(update_knowledge_item)
                 .delete(delete_knowledge_item),
+        )
+        .route(
+            "/api/knowledge-relations",
+            get(list_knowledge_relations).post(create_knowledge_relation),
+        )
+        .route(
+            "/api/knowledge-relations/{id}",
+            delete(delete_knowledge_relation),
         )
         .route("/api/platforms", get(list_platforms))
         .route("/api/platforms/{id}", get(get_platform))
@@ -753,9 +761,160 @@ async fn delete_knowledge_item(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, FromRow, Serialize)]
+struct KnowledgeRelation {
+    id: Uuid,
+    source_id: Uuid,
+    source_title: Option<String>,
+    target_id: Uuid,
+    target_title: Option<String>,
+    relation: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeRelationInput {
+    source_id: Uuid,
+    target_id: Uuid,
+    relation: String,
+}
+
+impl KnowledgeRelationInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let relation = self.relation.trim();
+        if self.source_id == self.target_id {
+            return Err(ApiError::BadRequest(
+                "a knowledge item cannot be related to itself".to_owned(),
+            ));
+        }
+        if relation.is_empty() {
+            return Err(ApiError::BadRequest(
+                "relation must not be empty".to_owned(),
+            ));
+        }
+        if relation.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "relation must not exceed 80 characters".to_owned(),
+            ));
+        }
+        Ok(Self {
+            source_id: self.source_id,
+            target_id: self.target_id,
+            relation: relation.to_owned(),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct KnowledgeRelationFilters {
+    item_id: Option<Uuid>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+impl KnowledgeRelationFilters {
+    fn validate(self) -> Result<Self, ApiError> {
+        let limit = self.limit.unwrap_or(100);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=200).contains(&limit) || offset < 0 {
+            return Err(ApiError::BadRequest(
+                "limit must be between 1 and 200 and offset must be zero or greater".to_owned(),
+            ));
+        }
+        Ok(Self {
+            item_id: self.item_id,
+            limit: Some(limit),
+            offset: Some(offset),
+        })
+    }
+}
+
+async fn list_knowledge_relations(
+    State(state): State<AppState>,
+    Query(filters): Query<KnowledgeRelationFilters>,
+) -> Result<Json<Vec<KnowledgeRelation>>, ApiError> {
+    let filters = filters.validate()?;
+    let relations = sqlx::query_as::<_, KnowledgeRelation>(
+        r#"
+        SELECT rel.id, rel.source_id, source.title AS source_title,
+               rel.target_id, target.title AS target_title, rel.relation
+        FROM knowledge_relations AS rel
+        JOIN knowledge_items AS source ON source.id = rel.source_id
+        JOIN knowledge_items AS target ON target.id = rel.target_id
+        WHERE ($1::uuid IS NULL OR rel.source_id = $1 OR rel.target_id = $1)
+        ORDER BY lower(source.title), lower(target.title), rel.relation, rel.id
+        LIMIT $2 OFFSET $3
+        "#,
+    )
+    .bind(filters.item_id)
+    .bind(filters.limit)
+    .bind(filters.offset)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(relations))
+}
+
+async fn create_knowledge_relation(
+    State(state): State<AppState>,
+    Json(input): Json<KnowledgeRelationInput>,
+) -> Result<(StatusCode, Json<KnowledgeRelation>), ApiError> {
+    let input = input.validate()?;
+    let endpoint_exists = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (SELECT 1 FROM knowledge_items WHERE id = $1)
+           AND EXISTS (SELECT 1 FROM knowledge_items WHERE id = $2)
+        "#,
+    )
+    .bind(input.source_id)
+    .bind(input.target_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if !endpoint_exists {
+        return Err(ApiError::NotFound("knowledge item"));
+    }
+
+    let relation = sqlx::query_as::<_, KnowledgeRelation>(
+        r#"
+        WITH inserted AS (
+            INSERT INTO knowledge_relations (id, source_id, target_id, relation)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (source_id, target_id, relation) DO NOTHING
+            RETURNING id, source_id, target_id, relation
+        )
+        SELECT inserted.id, inserted.source_id, source.title AS source_title,
+               inserted.target_id, target.title AS target_title, inserted.relation
+        FROM inserted
+        JOIN knowledge_items AS source ON source.id = inserted.source_id
+        JOIN knowledge_items AS target ON target.id = inserted.target_id
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.source_id)
+    .bind(input.target_id)
+    .bind(input.relation)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::Conflict("knowledge relationship already exists"))?;
+    Ok((StatusCode::CREATED, Json(relation)))
+}
+
+async fn delete_knowledge_relation(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM knowledge_relations WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("knowledge relationship"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Debug)]
 enum ApiError {
     BadRequest(String),
+    Conflict(&'static str),
     NotFound(&'static str),
     Database(sqlx::Error),
 }
@@ -770,6 +929,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            Self::Conflict(message) => (StatusCode::CONFLICT, message.to_owned()),
             Self::NotFound(resource) => (StatusCode::NOT_FOUND, format!("{resource} not found")),
             Self::Database(error) => {
                 tracing::error!(%error, "database request failed");
@@ -789,10 +949,11 @@ mod tests {
     use http_body_util::BodyExt;
     use serde_json::Value;
     use tower::ServiceExt;
+    use uuid::Uuid;
 
     use super::{
-        app, AppState, KnowledgeFilters, KnowledgeItemInput, ProgramFilters, ProgramInput,
-        ReportInput,
+        app, AppState, KnowledgeFilters, KnowledgeItemInput, KnowledgeRelationFilters,
+        KnowledgeRelationInput, ProgramFilters, ProgramInput, ReportInput,
     };
 
     async fn get_json(path: &str) -> (u16, Value) {
@@ -1026,6 +1187,60 @@ mod tests {
             q: None,
             category: None,
             limit: Some(101),
+            offset: None,
+        };
+        assert!(filters.validate().is_err());
+    }
+
+    #[test]
+    fn knowledge_relation_input_rejects_self_links_and_normalizes_labels() {
+        let id = Uuid::new_v4();
+        let input = KnowledgeRelationInput {
+            source_id: id,
+            target_id: id,
+            relation: "supports".to_owned(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeRelationInput {
+            source_id: Uuid::new_v4(),
+            target_id: Uuid::new_v4(),
+            relation: " ".to_owned(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeRelationInput {
+            source_id: Uuid::new_v4(),
+            target_id: Uuid::new_v4(),
+            relation: "x".repeat(81),
+        };
+        assert!(input.validate().is_err());
+
+        let input = KnowledgeRelationInput {
+            source_id: Uuid::new_v4(),
+            target_id: Uuid::new_v4(),
+            relation: "  supports  ".to_owned(),
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.relation, "supports");
+    }
+
+    #[test]
+    fn knowledge_relation_filters_validate_pagination() {
+        let filters = KnowledgeRelationFilters {
+            item_id: None,
+            limit: None,
+            offset: None,
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(filters.limit, Some(100));
+        assert_eq!(filters.offset, Some(0));
+
+        let filters = KnowledgeRelationFilters {
+            item_id: None,
+            limit: Some(201),
             offset: None,
         };
         assert!(filters.validate().is_err());
