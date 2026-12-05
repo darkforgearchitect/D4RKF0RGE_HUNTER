@@ -1,4 +1,6 @@
 import type {
+  Agent,
+  AgentWriteInput,
   AgentStatus,
   KnowledgeItem,
   KnowledgeItemFilters,
@@ -146,6 +148,28 @@ export const api = {
   },
   agents(signal?: AbortSignal) {
     return get<AgentStatus>('/api/agents', signal)
+  },
+  createAgent(input: AgentWriteInput) {
+    return request<Agent>('/api/agents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateAgent(id: string, input: AgentWriteInput) {
+    return request<Agent>(`/api/agents/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteAgent(id: string) {
+    const response = await fetch(`/api/agents/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
   },
   toolchain(signal?: AbortSignal) {
     return get<Toolchain>('/api/toolchain', signal)

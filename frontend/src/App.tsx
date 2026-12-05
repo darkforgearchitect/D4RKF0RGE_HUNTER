@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './lib/api'
+import { AgentCenter } from './AgentCenter'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
 import { ReportCenter } from './ReportCenter'
@@ -357,11 +358,10 @@ function App() {
           </a>
 
           <span className="nav-label nav-label-spaced">INTELLIGENCE</span>
-          <button className="nav-item disabled flex items-center gap-3" disabled>
+          <a className="nav-item flex items-center gap-3" href="#agents">
             <Bot size={17} />
-            <span>Agent lounge</span>
-            <span className="nav-soon">SOON</span>
-          </button>
+            <span>Agent registry</span>
+          </a>
           <a className="nav-item flex items-center gap-3" href="#knowledge">
             <BookOpen size={17} />
             <span>Knowledge library</span>
@@ -478,15 +478,9 @@ function App() {
             />
             <MetricCard
               icon={<Bot size={17} />}
-              label="Active agents"
+              label="Registered agents"
               value={overview.loading ? '—' : (overview.agents?.agents.length.toString() ?? '—')}
-              detail={
-                overview.agents?.status === 'not_configured'
-                  ? 'Runtime not configured'
-                  : overview.agents
-                    ? 'Currently running'
-                    : 'Service unavailable'
-              }
+              detail={overview.agents ? 'Profiles in registry' : 'Service unavailable'}
               tone="green"
               loading={overview.loading}
             />
@@ -879,8 +873,8 @@ function App() {
                   <OperationRow
                     icon={<Bot size={15} />}
                     title="Agent runtime"
-                    detail="Swarm orchestration"
-                    status={overview.agents?.status === 'not_configured' ? 'Not configured' : 'No agents'}
+                    detail="Execution is not configured"
+                    status={overview.agents?.status === 'registry_only' ? 'Registry only' : 'Unavailable'}
                     good={false}
                   />
                   <OperationRow
@@ -916,6 +910,7 @@ function App() {
             </aside>
           </div>
 
+          <AgentCenter />
           <KnowledgeCenter />
           <KnowledgeGraph />
           <ReportCenter />

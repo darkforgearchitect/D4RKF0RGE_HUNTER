@@ -104,9 +104,32 @@ export interface Metrics {
   }
 }
 
+export type AgentProfileStatus = 'planned' | 'ready' | 'paused'
+
+export interface Agent {
+  id: string
+  name: string
+  role: string
+  description: string
+  model: string | null
+  status: AgentProfileStatus
+  capabilities: string[]
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentWriteInput {
+  name: string
+  role: string
+  description: string
+  model: string | null
+  status: AgentProfileStatus
+  capabilities: string[]
+}
+
 export interface AgentStatus {
-  agents: string[]
-  status: string
+  agents: Agent[]
+  status: 'registry_only'
 }
 
 export interface Toolchain {

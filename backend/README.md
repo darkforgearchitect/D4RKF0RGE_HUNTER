@@ -19,9 +19,18 @@ be exposed to an untrusted network.
 
 - `GET /health/live` — process liveness.
 - `GET /health/ready` — returns `503` until PostgreSQL is reachable.
-- `GET /api/metrics`, `GET /api/agents`, `GET /api/toolchain` — dashboard
-  contract endpoints; unimplemented telemetry and agent services are marked
-  `not_configured`.
+- `GET /api/metrics`, `GET /api/toolchain` — dashboard contracts; infrastructure
+  telemetry is marked `not_configured`, and tool availability is marked
+  `not_checked`.
+- `GET /api/agents` — list registered agent profiles. The response is marked
+  `registry_only`; this endpoint does not execute agents or report runtime
+  activity.
+- `GET /api/agents/{id}`, `POST /api/agents`, `PUT /api/agents/{id}`, and
+  `DELETE /api/agents/{id}` — retrieve, create, update, or delete an agent
+  profile. Names are unique (maximum 100 characters), roles are required
+  (maximum 80), descriptions are limited to 4,000 characters, models to 120,
+  and capabilities to 20 entries of 40 characters each. Profile states are
+  `planned`, `ready`, and `paused`.
 - `GET /api/programs` — list programs; supports `q`, `platform`, `category`,
   `visibility`, `status`, `min_reward`, `max_reward`, `limit` (1-100, default
   50), and `offset` (default 0).
@@ -59,6 +68,7 @@ be exposed to an untrusted network.
   item removes its associated relationships.
 
 Validated input errors return `400`; malformed or incomplete JSON is rejected
-by Axum with `422`. Missing programs, knowledge items, and relationships return
-`404`; duplicate knowledge relationships return `409`. Database failures return
-a generic `500` response while the underlying error is logged.
+by Axum with `422`. Missing programs, agents, knowledge items, and relationships
+return `404`; duplicate agent names and knowledge relationships return `409`.
+Database failures return a generic `500` response while the underlying error is
+logged.

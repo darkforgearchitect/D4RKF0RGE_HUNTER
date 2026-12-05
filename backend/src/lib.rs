@@ -41,7 +41,11 @@ pub fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
-        .route("/api/agents", get(agents))
+        .route("/api/agents", get(agents).post(create_agent))
+        .route(
+            "/api/agents/{id}",
+            get(get_agent).put(update_agent).delete(delete_agent),
+        )
         .route("/api/toolchain", get(toolchain))
         .route("/api/programs", get(list_programs).post(create_program))
         .route(
@@ -122,17 +126,231 @@ async fn metrics(State(state): State<AppState>) -> Json<MetricsResponse> {
     })
 }
 
+#[derive(Debug, FromRow, Serialize)]
+struct Agent {
+    id: Uuid,
+    name: String,
+    role: String,
+    description: String,
+    model: Option<String>,
+    status: String,
+    capabilities: sqlx::types::Json<Vec<String>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
 #[derive(Serialize)]
 struct AgentsResponse {
-    agents: Vec<&'static str>,
+    agents: Vec<Agent>,
     status: &'static str,
 }
 
-async fn agents() -> Json<AgentsResponse> {
-    Json(AgentsResponse {
-        agents: Vec::new(),
-        status: "not_configured",
-    })
+#[derive(Debug, Deserialize)]
+struct AgentInput {
+    name: String,
+    role: String,
+    description: String,
+    model: Option<String>,
+    status: Option<String>,
+    #[serde(default)]
+    capabilities: Vec<String>,
+}
+
+impl AgentInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let name = self.name.trim();
+        let role = self.role.trim();
+        if name.is_empty() || role.is_empty() {
+            return Err(ApiError::BadRequest(
+                "name and role must not be empty".to_owned(),
+            ));
+        }
+        if name.chars().count() > 100 {
+            return Err(ApiError::BadRequest(
+                "name must not exceed 100 characters".to_owned(),
+            ));
+        }
+        if role.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "role must not exceed 80 characters".to_owned(),
+            ));
+        }
+        if self.description.chars().count() > 4_000 {
+            return Err(ApiError::BadRequest(
+                "description must not exceed 4000 characters".to_owned(),
+            ));
+        }
+        if self
+            .model
+            .as_ref()
+            .is_some_and(|model| model.chars().count() > 120)
+        {
+            return Err(ApiError::BadRequest(
+                "model must not exceed 120 characters".to_owned(),
+            ));
+        }
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| !matches!(status.trim(), "planned" | "ready" | "paused"))
+        {
+            return Err(ApiError::BadRequest(
+                "status must be planned, ready, or paused".to_owned(),
+            ));
+        }
+
+        let mut capabilities = Vec::new();
+        for capability in self.capabilities {
+            let capability = capability.trim();
+            if capability.chars().count() > 40 {
+                return Err(ApiError::BadRequest(
+                    "capabilities must not exceed 40 characters each".to_owned(),
+                ));
+            }
+            if !capability.is_empty()
+                && !capabilities
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(capability))
+            {
+                capabilities.push(capability.to_owned());
+            }
+        }
+        if capabilities.len() > 20 {
+            return Err(ApiError::BadRequest(
+                "an agent may have at most 20 capabilities".to_owned(),
+            ));
+        }
+
+        Ok(Self {
+            name: name.to_owned(),
+            role: role.to_owned(),
+            description: self.description.trim().to_owned(),
+            model: self
+                .model
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            status: self.status.map(|value| value.trim().to_owned()),
+            capabilities,
+        })
+    }
+}
+
+async fn agents(State(state): State<AppState>) -> Result<Json<AgentsResponse>, ApiError> {
+    let agents = sqlx::query_as::<_, Agent>(
+        r#"
+        SELECT id, name, role, description, model, status, capabilities,
+               created_at, updated_at
+        FROM agents
+        ORDER BY lower(name), id
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(AgentsResponse {
+        agents,
+        status: "registry_only",
+    }))
+}
+
+async fn get_agent(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Agent>, ApiError> {
+    let agent = sqlx::query_as::<_, Agent>(
+        r#"
+        SELECT id, name, role, description, model, status, capabilities,
+               created_at, updated_at
+        FROM agents
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("agent"))?;
+    Ok(Json(agent))
+}
+
+async fn create_agent(
+    State(state): State<AppState>,
+    Json(input): Json<AgentInput>,
+) -> Result<(StatusCode, Json<Agent>), ApiError> {
+    let input = input.validate()?;
+    let agent = sqlx::query_as::<_, Agent>(
+        r#"
+        INSERT INTO agents (id, name, role, description, model, status, capabilities)
+        VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'planned'), $7)
+        ON CONFLICT (name) DO NOTHING
+        RETURNING id, name, role, description, model, status, capabilities,
+                  created_at, updated_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.name)
+    .bind(input.role)
+    .bind(input.description)
+    .bind(input.model)
+    .bind(input.status)
+    .bind(sqlx::types::Json(input.capabilities))
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::Conflict("agent name already exists"))?;
+    Ok((StatusCode::CREATED, Json(agent)))
+}
+
+async fn update_agent(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<AgentInput>,
+) -> Result<Json<Agent>, ApiError> {
+    let input = input.validate()?;
+    let agent = sqlx::query_as::<_, Agent>(
+        r#"
+        UPDATE agents
+        SET name = $2, role = $3, description = $4, model = $5,
+            status = COALESCE($6, status), capabilities = $7, updated_at = NOW()
+        WHERE id = $1
+          AND NOT EXISTS (SELECT 1 FROM agents WHERE name = $2 AND id <> $1)
+        RETURNING id, name, role, description, model, status, capabilities,
+                  created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(input.name)
+    .bind(input.role)
+    .bind(input.description)
+    .bind(input.model)
+    .bind(input.status)
+    .bind(sqlx::types::Json(input.capabilities))
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some(agent) = agent {
+        return Ok(Json(agent));
+    }
+
+    let exists =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)")
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?;
+    if !exists {
+        return Err(ApiError::NotFound("agent"));
+    }
+    Err(ApiError::Conflict("agent name already exists"))
+}
+
+async fn delete_agent(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM agents WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("agent"));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize)]
@@ -952,7 +1170,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        app, AppState, KnowledgeFilters, KnowledgeItemInput, KnowledgeRelationFilters,
+        app, AgentInput, AppState, KnowledgeFilters, KnowledgeItemInput, KnowledgeRelationFilters,
         KnowledgeRelationInput, ProgramFilters, ProgramInput, ReportInput,
     };
 
@@ -981,17 +1199,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dashboard_routes_are_explicit_about_unconfigured_services() {
+    async fn dashboard_routes_are_explicit_about_unconfigured_metrics_and_tools() {
         let (metrics_status, metrics_body) = get_json("/api/metrics").await;
-        let (agents_status, agents_body) = get_json("/api/agents").await;
         let (tools_status, tools_body) = get_json("/api/toolchain").await;
 
         assert_eq!(metrics_status, 200);
         assert!(metrics_body["uptime_seconds"].is_number());
         assert_eq!(metrics_body["telemetry"]["status"], "not_configured");
-        assert_eq!(agents_status, 200);
-        assert_eq!(agents_body["agents"].as_array().unwrap().len(), 0);
-        assert_eq!(agents_body["status"], "not_configured");
         assert_eq!(tools_status, 200);
         assert_eq!(tools_body["tools"].as_array().unwrap().len(), 9);
         assert!(tools_body["tools"]
@@ -1244,5 +1458,56 @@ mod tests {
             offset: None,
         };
         assert!(filters.validate().is_err());
+    }
+
+    #[test]
+    fn agent_input_validates_and_normalizes_registry_profiles() {
+        let input = AgentInput {
+            name: " ".to_owned(),
+            role: "Research".to_owned(),
+            description: String::new(),
+            model: None,
+            status: None,
+            capabilities: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let input = AgentInput {
+            name: "Scout".to_owned(),
+            role: "Research".to_owned(),
+            description: String::new(),
+            model: None,
+            status: Some("running".to_owned()),
+            capabilities: Vec::new(),
+        };
+        assert!(input.validate().is_err());
+
+        let too_many_capabilities = (0..21).map(|index| format!("capability-{index}")).collect();
+        let input = AgentInput {
+            name: "Scout".to_owned(),
+            role: "Research".to_owned(),
+            description: String::new(),
+            model: None,
+            status: None,
+            capabilities: too_many_capabilities,
+        };
+        assert!(input.validate().is_err());
+
+        let input = AgentInput {
+            name: "  Scout  ".to_owned(),
+            role: "  Research  ".to_owned(),
+            description: "  Summarize public documentation.  ".to_owned(),
+            model: Some("  local-model  ".to_owned()),
+            status: Some("ready".to_owned()),
+            capabilities: vec!["Summarize".to_owned(), " summarize ".to_owned()],
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(input.name, "Scout");
+        assert_eq!(input.role, "Research");
+        assert_eq!(input.description, "Summarize public documentation.");
+        assert_eq!(input.model.as_deref(), Some("local-model"));
+        assert_eq!(input.status.as_deref(), Some("ready"));
+        assert_eq!(input.capabilities, vec!["Summarize"]);
     }
 }
