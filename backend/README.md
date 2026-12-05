@@ -1,7 +1,39 @@
 # D4RKF0RGE API
 
-## Rust API foundation
+The Axum API serves health and dashboard endpoints and the first persistent
+program-directory slice. It requires Rust 1.89+ and PostgreSQL at startup; the
+service applies the SQL migrations in `database/migrations` before listening.
 
-The initial Axum backend scaffold is in [`backend/`](backend/README.md). It provides health checks and dashboard endpoint contracts, with service data clearly marked as unconfigured until its backing services are implemented.
+## Run locally
 
-See the [platform architecture and roadmap](README.md) for the wider product plan.
+1. Create a PostgreSQL database and set `DATABASE_URL` (see
+   [`.env.example`](.env.example)). The application reads environment variables
+   directly; export them in your shell before starting it.
+2. From `backend`, run `cargo run`.
+
+The server binds to `127.0.0.1:8080` by default. `API_HOST`, `API_PORT`, and
+`RUST_LOG` can be overridden. The API has no authentication yet and should not
+be exposed to an untrusted network.
+
+## Endpoints
+
+- `GET /health/live` — process liveness.
+- `GET /health/ready` — returns `503` until PostgreSQL is reachable.
+- `GET /api/metrics`, `GET /api/agents`, `GET /api/toolchain` — dashboard
+  contract endpoints; unimplemented telemetry and agent services are marked
+  `not_configured`.
+- `GET /api/programs` — list programs; supports `q`, `platform`, `category`,
+  `visibility`, `status`, `min_reward`, `max_reward`, `limit` (1-100, default
+  50), and `offset` (default 0).
+- `POST /api/programs` — create a program. `name`, `platform`, and `category`
+  are required; `reward_max` must be non-negative.
+- `GET /api/programs/{id}`, `PUT /api/programs/{id}`, and
+  `DELETE /api/programs/{id}` — retrieve, replace, or delete a program by UUID.
+  Update requests use the same fields as create; omitted `status` preserves
+  the current status.
+- `GET /api/platforms` and `GET /api/platforms/{id}` — list registered
+  platforms or retrieve one by UUID.
+
+Validated input errors return `400`; malformed or incomplete JSON is rejected
+by Axum with `422`. Missing programs return `404`, and database failures return
+a generic `500` response while the underlying error is logged.

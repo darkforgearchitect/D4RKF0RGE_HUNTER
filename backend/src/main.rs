@@ -1,6 +1,7 @@
 use std::{env, error::Error, net::SocketAddr};
 
 use d4rkf0rge_api::{app, AppState};
+use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -17,10 +18,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|_| "8080".to_owned())
         .parse()?;
     let address = SocketAddr::new(host.parse()?, port);
+    let database_url = env::var("DATABASE_URL")?;
+    let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&database_url)
+        .await?;
+    sqlx::migrate!("../database/migrations").run(&pool).await?;
+
     let listener = TcpListener::bind(address).await?;
 
     tracing::info!(%address, "D4RKF0RGE API listening");
-    axum::serve(listener, app(AppState::default()))
+    axum::serve(listener, app(AppState::new(pool)))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 

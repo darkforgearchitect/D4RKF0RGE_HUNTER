@@ -1,24 +1,38 @@
 use std::time::Instant;
 
 use axum::{
-    extract::State,
+    extract::{Path, Query, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
-use serde::Serialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, PgPool};
 use tower_http::trace::TraceLayer;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct AppState {
     started_at: Instant,
+    pool: PgPool,
 }
 
-impl Default for AppState {
-    fn default() -> Self {
+impl AppState {
+    pub fn new(pool: PgPool) -> Self {
         Self {
             started_at: Instant::now(),
+            pool,
         }
+    }
+
+    #[cfg(test)]
+    fn test_state() -> Self {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://user:password@localhost/d4rkf0rge")
+            .expect("valid test database URL");
+        Self::new(pool)
     }
 }
 
@@ -29,6 +43,13 @@ pub fn app(state: AppState) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/agents", get(agents))
         .route("/api/toolchain", get(toolchain))
+        .route("/api/programs", get(list_programs).post(create_program))
+        .route(
+            "/api/programs/{id}",
+            get(get_program).put(update_program).delete(delete_program),
+        )
+        .route("/api/platforms", get(list_platforms))
+        .route("/api/platforms/{id}", get(get_platform))
         .with_state(state)
         .layer(TraceLayer::new_for_http())
 }
@@ -42,8 +63,18 @@ async fn liveness() -> Json<HealthResponse> {
     Json(HealthResponse { status: "alive" })
 }
 
-async fn readiness() -> (StatusCode, Json<HealthResponse>) {
-    (StatusCode::OK, Json(HealthResponse { status: "ready" }))
+async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<HealthResponse>) {
+    let status = if sqlx::query("SELECT 1").execute(&state.pool).await.is_ok() {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    let label = if status.is_success() {
+        "ready"
+    } else {
+        "not_ready"
+    };
+    (status, Json(HealthResponse { status: label }))
 }
 
 #[derive(Serialize)]
@@ -94,8 +125,7 @@ struct ToolStatus {
 
 async fn toolchain() -> Json<ToolchainResponse> {
     const TOOLS: &[&str] = &[
-        "forge", "cast", "slither", "echidna", "halmos", "medusa", "git", "python",
-        "ollama",
+        "forge", "cast", "slither", "echidna", "halmos", "medusa", "git", "python", "ollama",
     ];
 
     Json(ToolchainResponse {
@@ -109,6 +139,285 @@ async fn toolchain() -> Json<ToolchainResponse> {
     })
 }
 
+#[derive(Debug, FromRow, Serialize)]
+struct Platform {
+    id: Uuid,
+    name: String,
+    website: Option<String>,
+    status: String,
+}
+
+async fn list_platforms(State(state): State<AppState>) -> Result<Json<Vec<Platform>>, ApiError> {
+    let platforms = sqlx::query_as::<_, Platform>(
+        "SELECT id, name, website, status FROM platforms ORDER BY name, id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(platforms))
+}
+
+async fn get_platform(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Platform>, ApiError> {
+    let platform = sqlx::query_as::<_, Platform>(
+        "SELECT id, name, website, status FROM platforms WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("platform"))?;
+    Ok(Json(platform))
+}
+
+#[derive(Clone, Debug, Deserialize, FromRow, Serialize)]
+struct Program {
+    id: Uuid,
+    name: String,
+    platform: String,
+    category: String,
+    reward_max: Option<i32>,
+    visibility: Option<String>,
+    status: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProgramInput {
+    name: String,
+    platform: String,
+    category: String,
+    reward_max: Option<i32>,
+    visibility: Option<String>,
+    status: Option<String>,
+}
+
+impl ProgramInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        if self.name.trim().is_empty()
+            || self.platform.trim().is_empty()
+            || self.category.trim().is_empty()
+        {
+            return Err(ApiError::BadRequest(
+                "name, platform, and category must not be empty".to_owned(),
+            ));
+        }
+        if self.reward_max.is_some_and(|reward| reward < 0) {
+            return Err(ApiError::BadRequest(
+                "reward_max must be zero or greater".to_owned(),
+            ));
+        }
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.trim().is_empty())
+            || self
+                .visibility
+                .as_ref()
+                .is_some_and(|visibility| visibility.trim().is_empty())
+        {
+            return Err(ApiError::BadRequest(
+                "status and visibility must not be empty when provided".to_owned(),
+            ));
+        }
+        Ok(Self {
+            name: self.name.trim().to_owned(),
+            platform: self.platform.trim().to_owned(),
+            category: self.category.trim().to_owned(),
+            visibility: self.visibility.map(|value| value.trim().to_owned()),
+            status: self.status.map(|value| value.trim().to_owned()),
+            ..self
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ProgramFilters {
+    q: Option<String>,
+    platform: Option<String>,
+    category: Option<String>,
+    visibility: Option<String>,
+    status: Option<String>,
+    min_reward: Option<i32>,
+    max_reward: Option<i32>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+impl ProgramFilters {
+    fn validate(self) -> Result<Self, ApiError> {
+        if self.min_reward.is_some_and(|value| value < 0)
+            || self.max_reward.is_some_and(|value| value < 0)
+        {
+            return Err(ApiError::BadRequest(
+                "reward filters must be zero or greater".to_owned(),
+            ));
+        }
+        if matches!((self.min_reward, self.max_reward), (Some(min), Some(max)) if min > max) {
+            return Err(ApiError::BadRequest(
+                "min_reward must not exceed max_reward".to_owned(),
+            ));
+        }
+        let limit = self.limit.unwrap_or(50);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=100).contains(&limit) || offset < 0 {
+            return Err(ApiError::BadRequest(
+                "limit must be between 1 and 100 and offset must be zero or greater".to_owned(),
+            ));
+        }
+        Ok(Self {
+            limit: Some(limit),
+            offset: Some(offset),
+            ..self
+        })
+    }
+}
+
+async fn list_programs(
+    State(state): State<AppState>,
+    Query(filters): Query<ProgramFilters>,
+) -> Result<Json<Vec<Program>>, ApiError> {
+    let filters = filters.validate()?;
+    let programs = sqlx::query_as::<_, Program>(
+        r#"
+        SELECT id, name, platform, category, reward_max, visibility, status, created_at, updated_at
+        FROM programs
+        WHERE ($1::text IS NULL OR name ILIKE '%' || $1 || '%')
+          AND ($2::text IS NULL OR platform = $2)
+          AND ($3::text IS NULL OR category = $3)
+          AND ($4::text IS NULL OR visibility = $4)
+          AND ($5::text IS NULL OR status = $5)
+          AND ($6::integer IS NULL OR reward_max >= $6)
+          AND ($7::integer IS NULL OR reward_max <= $7)
+        ORDER BY name, id
+        LIMIT $8 OFFSET $9
+        "#,
+    )
+    .bind(filters.q)
+    .bind(filters.platform)
+    .bind(filters.category)
+    .bind(filters.visibility)
+    .bind(filters.status)
+    .bind(filters.min_reward)
+    .bind(filters.max_reward)
+    .bind(filters.limit)
+    .bind(filters.offset)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(programs))
+}
+
+async fn get_program(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Program>, ApiError> {
+    let program = sqlx::query_as::<_, Program>(
+        "SELECT id, name, platform, category, reward_max, visibility, status, created_at, updated_at FROM programs WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("program"))?;
+    Ok(Json(program))
+}
+
+async fn create_program(
+    State(state): State<AppState>,
+    Json(input): Json<ProgramInput>,
+) -> Result<(StatusCode, Json<Program>), ApiError> {
+    let input = input.validate()?;
+    let program = sqlx::query_as::<_, Program>(
+        r#"
+        INSERT INTO programs (id, name, platform, category, reward_max, visibility, status)
+        VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'active'))
+        RETURNING id, name, platform, category, reward_max, visibility, status, created_at, updated_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(input.name)
+    .bind(input.platform)
+    .bind(input.category)
+    .bind(input.reward_max)
+    .bind(input.visibility)
+    .bind(input.status)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((StatusCode::CREATED, Json(program)))
+}
+
+async fn update_program(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<ProgramInput>,
+) -> Result<Json<Program>, ApiError> {
+    let input = input.validate()?;
+    let program = sqlx::query_as::<_, Program>(
+        r#"
+        UPDATE programs
+        SET name = $2, platform = $3, category = $4, reward_max = $5,
+            visibility = $6, status = COALESCE($7, status), updated_at = NOW()
+        WHERE id = $1
+        RETURNING id, name, platform, category, reward_max, visibility, status, created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(input.name)
+    .bind(input.platform)
+    .bind(input.category)
+    .bind(input.reward_max)
+    .bind(input.visibility)
+    .bind(input.status)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound("program"))?;
+    Ok(Json(program))
+}
+
+async fn delete_program(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM programs WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("program"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug)]
+enum ApiError {
+    BadRequest(String),
+    NotFound(&'static str),
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            Self::NotFound(resource) => (StatusCode::NOT_FOUND, format!("{resource} not found")),
+            Self::Database(error) => {
+                tracing::error!(%error, "database request failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "database request failed".to_owned(),
+                )
+            }
+        };
+        (status, Json(serde_json::json!({ "error": message }))).into_response()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{body::Body, http::Request};
@@ -116,10 +425,10 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    use super::{app, AppState};
+    use super::{app, AppState, ProgramFilters, ProgramInput};
 
     async fn get_json(path: &str) -> (u16, Value) {
-        let response = app(AppState::default())
+        let response = app(AppState::test_state())
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -129,14 +438,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_routes_report_service_state() {
-        let (live_status, live_body) = get_json("/health/live").await;
-        let (ready_status, ready_body) = get_json("/health/ready").await;
+    async fn liveness_route_reports_service_state() {
+        let (status, body) = get_json("/health/live").await;
+        assert_eq!(status, 200);
+        assert_eq!(body["status"], "alive");
+    }
 
-        assert_eq!(live_status, 200);
-        assert_eq!(live_body["status"], "alive");
-        assert_eq!(ready_status, 200);
-        assert_eq!(ready_body["status"], "ready");
+    #[tokio::test]
+    async fn program_list_rejects_out_of_range_pagination() {
+        let (status, body) = get_json("/api/programs?limit=101").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("limit"));
     }
 
     #[tokio::test]
@@ -158,5 +470,60 @@ mod tests {
             .unwrap()
             .iter()
             .all(|tool| tool["status"] == "not_checked"));
+    }
+
+    #[test]
+    fn program_input_rejects_empty_required_fields_and_negative_rewards() {
+        let input = ProgramInput {
+            name: " ".to_owned(),
+            platform: "HackerOne".to_owned(),
+            category: "Web".to_owned(),
+            reward_max: None,
+            visibility: None,
+            status: None,
+        };
+        assert!(input.validate().is_err());
+
+        let input = ProgramInput {
+            name: "Example".to_owned(),
+            platform: "HackerOne".to_owned(),
+            category: "Web".to_owned(),
+            reward_max: Some(-1),
+            visibility: None,
+            status: None,
+        };
+        assert!(input.validate().is_err());
+    }
+
+    #[test]
+    fn program_filters_apply_safe_pagination_defaults_and_validate_ranges() {
+        let filters = ProgramFilters {
+            q: None,
+            platform: None,
+            category: None,
+            visibility: None,
+            status: None,
+            min_reward: None,
+            max_reward: None,
+            limit: None,
+            offset: None,
+        }
+        .validate()
+        .unwrap();
+        assert_eq!(filters.limit, Some(50));
+        assert_eq!(filters.offset, Some(0));
+
+        let filters = ProgramFilters {
+            min_reward: Some(20),
+            max_reward: Some(10),
+            q: None,
+            platform: None,
+            category: None,
+            visibility: None,
+            status: None,
+            limit: None,
+            offset: None,
+        };
+        assert!(filters.validate().is_err());
     }
 }
