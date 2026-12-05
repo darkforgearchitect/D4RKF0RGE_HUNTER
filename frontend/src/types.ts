@@ -187,6 +187,42 @@ export interface WorkflowWriteInput {
   due_date: string | null
 }
 
+export type AgentExperienceKind = 'discovery' | 'pattern' | 'lesson' | 'handoff'
+
+export interface AgentExperience {
+  id: string
+  kind: AgentExperienceKind
+  title: string
+  content: string
+  agent_id: string | null
+  agent_name: string | null
+  knowledge_item_id: string | null
+  knowledge_item_title: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentLoungeCounts {
+  total: number
+  discoveries: number
+  patterns: number
+  lessons: number
+  handoffs: number
+}
+
+export interface AgentLoungeOverview {
+  entries: AgentExperience[]
+  counts: AgentLoungeCounts
+}
+
+export interface AgentExperienceWriteInput {
+  kind: AgentExperienceKind
+  title: string
+  content: string
+  agent_id: string | null
+  knowledge_item_id: string | null
+}
+
 export interface ToolStatus {
   name: string
   status: string

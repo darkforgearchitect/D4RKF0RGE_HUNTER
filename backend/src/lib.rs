@@ -1,7 +1,10 @@
 use std::time::{Duration, Instant};
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path, Query, State,
+    },
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -11,21 +14,34 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use sysinfo::{Disks, System};
+use tokio::sync::broadcast;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
+
+mod mcp;
 
 #[derive(Clone)]
 pub struct AppState {
     started_at: Instant,
     pool: PgPool,
+    lounge_events: broadcast::Sender<AgentLoungeEvent>,
+    mcp_token: Option<String>,
 }
 
 impl AppState {
     pub fn new(pool: PgPool) -> Self {
+        let (lounge_events, _) = broadcast::channel(128);
         Self {
             started_at: Instant::now(),
             pool,
+            lounge_events,
+            mcp_token: None,
         }
+    }
+
+    pub fn with_mcp_token(mut self, token: Option<String>) -> Self {
+        self.mcp_token = token;
+        self
     }
 
     #[cfg(test)]
@@ -39,6 +55,7 @@ impl AppState {
 
 pub fn app(state: AppState) -> Router {
     Router::new()
+        .nest("/mcp", mcp::router(state.clone()))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
@@ -70,6 +87,17 @@ pub fn app(state: AppState) -> Router {
             get(get_workflow)
                 .put(update_workflow)
                 .delete(delete_workflow),
+        )
+        .route("/api/agent-lounge/events", get(agent_lounge_events))
+        .route(
+            "/api/agent-lounge",
+            get(list_agent_experiences).post(create_agent_experience),
+        )
+        .route(
+            "/api/agent-lounge/{id}",
+            get(get_agent_experience)
+                .put(update_agent_experience)
+                .delete(delete_agent_experience),
         )
         .route(
             "/api/knowledge-items",
@@ -698,6 +726,295 @@ async fn delete_workflow(
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("workflow task"));
     }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct AgentExperience {
+    id: Uuid,
+    kind: String,
+    title: String,
+    content: String,
+    agent_id: Option<Uuid>,
+    agent_name: Option<String>,
+    knowledge_item_id: Option<Uuid>,
+    knowledge_item_title: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, FromRow, Serialize)]
+struct AgentLoungeCounts {
+    total: i64,
+    discoveries: i64,
+    patterns: i64,
+    lessons: i64,
+    handoffs: i64,
+}
+
+#[derive(Serialize)]
+struct AgentLoungeOverview {
+    entries: Vec<AgentExperience>,
+    counts: AgentLoungeCounts,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum AgentLoungeEvent {
+    EntryCreated { entry: AgentExperience },
+    EntryUpdated { entry: AgentExperience },
+    EntryDeleted { id: Uuid },
+    ResyncRequired,
+}
+
+async fn agent_lounge_events(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let receiver = state.lounge_events.subscribe();
+    ws.on_upgrade(move |socket| stream_agent_lounge_events(socket, receiver))
+}
+
+async fn stream_agent_lounge_events(
+    mut socket: WebSocket,
+    mut receiver: broadcast::Receiver<AgentLoungeEvent>,
+) {
+    loop {
+        tokio::select! {
+            message = socket.recv() => match message {
+                Some(Ok(Message::Ping(payload))) => {
+                    if socket.send(Message::Pong(payload)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(_)) => {}
+            },
+            event = receiver.recv() => {
+                let event = match event {
+                    Ok(event) => event,
+                    Err(broadcast::error::RecvError::Lagged(_)) => AgentLoungeEvent::ResyncRequired,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                };
+                match serde_json::to_string(&event) {
+                    Ok(payload) => {
+                        if socket.send(Message::Text(payload.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, "failed to encode Agent Lounge event");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AgentExperienceInput {
+    kind: String,
+    title: String,
+    content: String,
+    agent_id: Option<Uuid>,
+    knowledge_item_id: Option<Uuid>,
+}
+
+impl AgentExperienceInput {
+    fn validate(self) -> Result<Self, ApiError> {
+        let kind = self.kind.trim();
+        if !matches!(kind, "discovery" | "pattern" | "lesson" | "handoff") {
+            return Err(ApiError::BadRequest(
+                "kind must be discovery, pattern, lesson, or handoff".to_owned(),
+            ));
+        }
+        let title = self.title.trim();
+        if title.is_empty() || title.chars().count() > 160 {
+            return Err(ApiError::BadRequest(
+                "title must be between 1 and 160 characters".to_owned(),
+            ));
+        }
+        let content = self.content.trim();
+        if content.is_empty() || content.chars().count() > 8_000 {
+            return Err(ApiError::BadRequest(
+                "content must be between 1 and 8000 characters".to_owned(),
+            ));
+        }
+        Ok(Self {
+            kind: kind.to_owned(),
+            title: title.to_owned(),
+            content: content.to_owned(),
+            agent_id: self.agent_id,
+            knowledge_item_id: self.knowledge_item_id,
+        })
+    }
+}
+
+async fn validate_agent_experience_references(
+    pool: &PgPool,
+    agent_id: Option<Uuid>,
+    knowledge_item_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    if let Some(agent_id) = agent_id {
+        let exists =
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)")
+                .bind(agent_id)
+                .fetch_one(pool)
+                .await?;
+        if !exists {
+            return Err(ApiError::NotFound("agent"));
+        }
+    }
+    if let Some(item_id) = knowledge_item_id {
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM knowledge_items WHERE id = $1)",
+        )
+        .bind(item_id)
+        .fetch_one(pool)
+        .await?;
+        if !exists {
+            return Err(ApiError::NotFound("knowledge item"));
+        }
+    }
+    Ok(())
+}
+
+async fn list_agent_experiences(
+    State(state): State<AppState>,
+) -> Result<Json<AgentLoungeOverview>, ApiError> {
+    let entries = sqlx::query_as::<_, AgentExperience>(
+        r#"
+        SELECT experience.id, experience.kind, experience.title, experience.content,
+               experience.agent_id, agent.name AS agent_name,
+               experience.knowledge_item_id, item.title AS knowledge_item_title,
+               experience.created_at, experience.updated_at
+        FROM agent_experiences AS experience
+        LEFT JOIN agents AS agent ON agent.id = experience.agent_id
+        LEFT JOIN knowledge_items AS item ON item.id = experience.knowledge_item_id
+        ORDER BY experience.updated_at DESC, experience.id
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let counts = sqlx::query_as::<_, AgentLoungeCounts>(
+        r#"
+        SELECT COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE kind = 'discovery') AS discoveries,
+               COUNT(*) FILTER (WHERE kind = 'pattern') AS patterns,
+               COUNT(*) FILTER (WHERE kind = 'lesson') AS lessons,
+               COUNT(*) FILTER (WHERE kind = 'handoff') AS handoffs
+        FROM agent_experiences
+        "#,
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(AgentLoungeOverview { entries, counts }))
+}
+
+async fn agent_experience_by_id(pool: &PgPool, id: Uuid) -> Result<AgentExperience, ApiError> {
+    sqlx::query_as::<_, AgentExperience>(
+        r#"
+        SELECT experience.id, experience.kind, experience.title, experience.content,
+               experience.agent_id, agent.name AS agent_name,
+               experience.knowledge_item_id, item.title AS knowledge_item_title,
+               experience.created_at, experience.updated_at
+        FROM agent_experiences AS experience
+        LEFT JOIN agents AS agent ON agent.id = experience.agent_id
+        LEFT JOIN knowledge_items AS item ON item.id = experience.knowledge_item_id
+        WHERE experience.id = $1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(ApiError::NotFound("agent experience"))
+}
+
+async fn create_agent_experience(
+    State(state): State<AppState>,
+    Json(input): Json<AgentExperienceInput>,
+) -> Result<(StatusCode, Json<AgentExperience>), ApiError> {
+    let input = input.validate()?;
+    validate_agent_experience_references(&state.pool, input.agent_id, input.knowledge_item_id)
+        .await?;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        r#"
+        INSERT INTO agent_experiences (id, kind, title, content, agent_id, knowledge_item_id)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        "#,
+    )
+    .bind(id)
+    .bind(&input.kind)
+    .bind(&input.title)
+    .bind(&input.content)
+    .bind(input.agent_id)
+    .bind(input.knowledge_item_id)
+    .execute(&state.pool)
+    .await?;
+    let entry = agent_experience_by_id(&state.pool, id).await?;
+    let _ = state.lounge_events.send(AgentLoungeEvent::EntryCreated {
+        entry: entry.clone(),
+    });
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+async fn get_agent_experience(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<AgentExperience>, ApiError> {
+    Ok(Json(agent_experience_by_id(&state.pool, id).await?))
+}
+
+async fn update_agent_experience(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<AgentExperienceInput>,
+) -> Result<Json<AgentExperience>, ApiError> {
+    let input = input.validate()?;
+    validate_agent_experience_references(&state.pool, input.agent_id, input.knowledge_item_id)
+        .await?;
+    let result = sqlx::query(
+        r#"
+        UPDATE agent_experiences
+        SET kind = $2, title = $3, content = $4, agent_id = $5,
+            knowledge_item_id = $6, updated_at = NOW()
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .bind(&input.kind)
+    .bind(&input.title)
+    .bind(&input.content)
+    .bind(input.agent_id)
+    .bind(input.knowledge_item_id)
+    .execute(&state.pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("agent experience"));
+    }
+    let entry = agent_experience_by_id(&state.pool, id).await?;
+    let _ = state.lounge_events.send(AgentLoungeEvent::EntryUpdated {
+        entry: entry.clone(),
+    });
+    Ok(Json(entry))
+}
+
+async fn delete_agent_experience(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let result = sqlx::query("DELETE FROM agent_experiences WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("agent experience"));
+    }
+    let _ = state
+        .lounge_events
+        .send(AgentLoungeEvent::EntryDeleted { id });
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1797,9 +2114,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        app, AgentInput, AppState, KnowledgeFilters, KnowledgeItemInput, KnowledgeRelationFilters,
-        KnowledgeRelationInput, ProgramFilters, ProgramInput, ReportInput, TreasuryEntryInput,
-        WorkflowInput,
+        app, AgentExperienceInput, AgentInput, AppState, KnowledgeFilters, KnowledgeItemInput,
+        KnowledgeRelationFilters, KnowledgeRelationInput, ProgramFilters, ProgramInput,
+        ReportInput, TreasuryEntryInput, WorkflowInput,
     };
 
     async fn get_json(path: &str) -> (u16, Value) {
@@ -1824,6 +2141,74 @@ mod tests {
         let (status, body) = get_json("/api/programs?limit=101").await;
         assert_eq!(status, 400);
         assert!(body["error"].as_str().unwrap().contains("limit"));
+    }
+
+    #[tokio::test]
+    async fn mcp_requires_a_configured_bearer_token() {
+        let response = app(AppState::test_state())
+            .oneshot(Request::builder().uri("/mcp").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 503);
+
+        let response = app(AppState::test_state().with_mcp_token(Some("secret".to_owned())))
+            .oneshot(Request::builder().uri("/mcp").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn mcp_initializes_over_streamable_http() {
+        let response = app(AppState::test_state().with_mcp_token(Some("secret".to_owned())))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp")
+                    .header("authorization", "Bearer secret")
+                    .header("host", "localhost")
+                    .header("content-type", "application/json")
+                    .header("accept", "application/json, text/event-stream")
+                    .body(Body::from(
+                        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["result"]["serverInfo"]["name"], "d4rkf0rge-research");
+    }
+
+    #[test]
+    fn agent_experience_input_validates_and_normalizes_fields() {
+        let input_for = |kind: &str, title: &str, content: &str| AgentExperienceInput {
+            kind: kind.to_owned(),
+            title: title.to_owned(),
+            content: content.to_owned(),
+            agent_id: None,
+            knowledge_item_id: None,
+        };
+
+        assert!(input_for("message", "Title", "Content").validate().is_err());
+        assert!(input_for("lesson", " ", "Content").validate().is_err());
+        assert!(input_for("lesson", "x".repeat(161).as_str(), "Content")
+            .validate()
+            .is_err());
+        assert!(input_for("lesson", "Title", " ").validate().is_err());
+        assert!(input_for("lesson", "Title", "x".repeat(8001).as_str())
+            .validate()
+            .is_err());
+
+        let input = input_for(" discovery ", "  Useful discovery  ", "  Evidence note  ")
+            .validate()
+            .unwrap();
+        assert_eq!(input.kind, "discovery");
+        assert_eq!(input.title, "Useful discovery");
+        assert_eq!(input.content, "Evidence note");
     }
 
     #[tokio::test]

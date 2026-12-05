@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     server: {
       proxy: {
-        '/api': { target: API_PROXY_TARGET, changeOrigin: true },
+        '/api': { target: API_PROXY_TARGET, changeOrigin: true, ws: true },
         '/health': { target: API_PROXY_TARGET, changeOrigin: true },
       },
     },

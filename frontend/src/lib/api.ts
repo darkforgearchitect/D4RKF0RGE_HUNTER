@@ -1,5 +1,8 @@
 import type {
   Agent,
+  AgentExperience,
+  AgentExperienceWriteInput,
+  AgentLoungeOverview,
   AgentWriteInput,
   AgentStatus,
   KnowledgeItem,
@@ -154,6 +157,31 @@ export const api = {
   },
   agents(signal?: AbortSignal) {
     return get<AgentStatus>('/api/agents', signal)
+  },
+  agentLounge(signal?: AbortSignal) {
+    return get<AgentLoungeOverview>('/api/agent-lounge', signal)
+  },
+  createAgentExperience(input: AgentExperienceWriteInput) {
+    return request<AgentExperience>('/api/agent-lounge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateAgentExperience(id: string, input: AgentExperienceWriteInput) {
+    return request<AgentExperience>(`/api/agent-lounge/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteAgentExperience(id: string) {
+    const response = await fetch(`/api/agent-lounge/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
   },
   createAgent(input: AgentWriteInput) {
     return request<Agent>('/api/agents', {

@@ -12,13 +12,19 @@ service applies the SQL migrations in `database/migrations` before listening.
 2. From `backend`, run `cargo run`.
 
 The server binds to `127.0.0.1:8080` by default. `API_HOST`, `API_PORT`, and
-`RUST_LOG` can be overridden. The API has no authentication yet and should not
-be exposed to an untrusted network.
+`RUST_LOG` can be overridden. The REST API has no authentication yet and should
+not be exposed to an untrusted network. The MCP endpoint requires a strong
+`MCP_API_TOKEN`; it returns `503` when no token is configured.
 
 ## Endpoints
 
 - `GET /health/live` — process liveness.
 - `GET /health/ready` — returns `503` until PostgreSQL is reachable.
+- `POST /mcp` — authenticated Streamable HTTP MCP endpoint. Tools are limited
+  to reading agents, knowledge, and lounge entries; saving a curated lounge
+  entry; adding a task to the manual workflow queue; and saving a report draft.
+  The server does not execute agents, shell commands, security tools, proofs of
+  concept, or patches. External MCP servers are not connected by this endpoint.
 - `GET /api/metrics` — process uptime, API-host CPU, memory, and mounted-storage
   usage, plus PostgreSQL connectivity and event-bus, agent-runtime, and
   model-runtime health. Service checks that are not integrated yet are explicitly
@@ -55,6 +61,21 @@ be exposed to an untrusted network.
   (maximum 80), descriptions are limited to 4,000 characters, models to 120,
   and capabilities to 20 entries of 40 characters each. Profile states are
   `planned`, `ready`, and `paused`.
+- `GET /api/agent-lounge` — list manually curated discoveries, patterns,
+  lessons, and handoffs, with counts by type.
+- `GET /api/agent-lounge/events` — read-only WebSocket stream of experience
+  create, update, and delete events. Clients should refresh the REST overview
+  after `resync_required` or reconnecting. Events are relayed in-process; the
+  REST overview remains the source of truth. The stream relays shared records;
+  it does not start or execute agents.
+- `POST /api/agent-lounge` and `PUT /api/agent-lounge/{id}` — create or replace
+  an experience entry. `kind` must be `discovery`, `pattern`, `lesson`, or
+  `handoff`; title is required (maximum 160 characters), content is required
+  (maximum 8,000 characters), and optional `agent_id` and `knowledge_item_id`
+  references must exist.
+- `GET /api/agent-lounge/{id}` and `DELETE /api/agent-lounge/{id}` — retrieve
+  or delete an experience entry. These are shared records, not live agent
+  messages or evidence of agent execution.
 - `GET /api/programs` — list programs; supports `q`, `platform`, `category`,
   `visibility`, `status`, `min_reward`, `max_reward`, `limit` (1-100, default
   50), and `offset` (default 0).

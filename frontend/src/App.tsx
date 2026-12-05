@@ -15,6 +15,7 @@ import {
   Landmark,
   ListFilter,
   LoaderCircle,
+  MessagesSquare,
   Network,
   Pencil,
   Plus,
@@ -29,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './lib/api'
+import { AgentLounge } from './AgentLounge'
 import { AgentCenter } from './AgentCenter'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
@@ -365,6 +367,10 @@ function App() {
           <a className="nav-item flex items-center gap-3" href="#agents">
             <Bot size={17} />
             <span>Agent registry</span>
+          </a>
+          <a className="nav-item flex items-center gap-3" href="#agent-lounge">
+            <MessagesSquare size={17} />
+            <span>Agent Lounge</span>
           </a>
           <a className="nav-item flex items-center gap-3" href="#knowledge">
             <BookOpen size={17} />
@@ -924,6 +930,7 @@ function App() {
           </div>
 
           <AgentCenter />
+          <AgentLounge />
           <KnowledgeCenter />
           <KnowledgeGraph />
           <ReportCenter />
