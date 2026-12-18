@@ -18,6 +18,7 @@ use tokio::sync::broadcast;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
+mod blueprints;
 mod capabilities;
 mod developer;
 mod mcp;
@@ -58,6 +59,7 @@ impl AppState {
 pub fn app(state: AppState) -> Router {
     Router::new()
         .nest("/mcp", mcp::router(state.clone()))
+        .merge(blueprints::router())
         .merge(capabilities::router())
         .merge(developer::router())
         .route("/health/live", get(liveness))
@@ -2163,6 +2165,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn blueprint_routes_validate_before_querying() {
+        let (status, body) = get_json("/api/development-blueprints?limit=201").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("limit"));
+
+        let (status, body) = get_json("/api/development-blueprints?status=archived").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("status"));
+
+        let (status, body) = get_json("/api/research-blueprints?limit=0").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("limit"));
+
+        let (status, body) = get_json("/api/research-blueprints?status=draft").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("status"));
+    }
+
+    #[tokio::test]
     async fn mcp_requires_a_configured_bearer_token() {
         let response = app(AppState::test_state())
             .oneshot(Request::builder().uri("/mcp").body(Body::empty()).unwrap())
@@ -2249,6 +2270,12 @@ mod tests {
             "list_developer_pack_agents",
             "link_agent_to_developer_pack",
             "match_developer_capabilities",
+            "list_development_blueprints",
+            "create_development_blueprint",
+            "update_development_blueprint",
+            "list_research_blueprints",
+            "create_research_blueprint",
+            "update_research_blueprint",
             "list_swarm_plans",
             "create_swarm_plan",
             "list_swarm_members",
