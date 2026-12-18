@@ -27,6 +27,9 @@ import type {
   OrchestratorComponent,
   OrchestratorComponentWriteInput,
   OrchestratorOverview,
+  AgentLayout,
+  DeploymentTarget,
+  LayoutCatalog,
   PatternEntry,
   PatternFilters,
   PatternOverview,
@@ -473,6 +476,12 @@ export const api = {
     if (!response.ok) {
       throw new Error(`Request failed (${response.status})`)
     }
+  },
+  agentLayouts(signal?: AbortSignal) {
+    return get<LayoutCatalog<AgentLayout>>('/api/agent-layouts', signal)
+  },
+  deployments(signal?: AbortSignal) {
+    return get<LayoutCatalog<DeploymentTarget>>('/api/deployments', signal)
   },
   developmentBlueprints(filters: DevelopmentBlueprintFilters = {}, signal?: AbortSignal) {
     const params = new URLSearchParams()

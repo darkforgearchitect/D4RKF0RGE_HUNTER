@@ -1,0 +1,11 @@
+{
+  "id": "local-dev",
+  "name": "Local development",
+  "kind": "workstation",
+  "status": "ready",
+  "summary": "Developer workstation running the Axum API, Vite frontend, and PostgreSQL.",
+  "platform": "linux",
+  "services": ["api", "frontend", "postgres"],
+  "notes": "Default local stack. Authentication and durable event bus remain not configured.",
+  "execution": "not_started"
+}

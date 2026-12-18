@@ -1,0 +1,15 @@
+{
+  "id": "research-engagement",
+  "name": "Research Engagement Layout",
+  "kind": "assistant_layout",
+  "status": "planned",
+  "summary": "Intended assistant layout for program intake, knowledge capture, and report drafting.",
+  "coordination_mode": null,
+  "roles": [
+    { "role": "intake", "agent_name": "Program Intake Assistant" },
+    { "role": "knowledge", "agent_name": "Knowledge Curator" },
+    { "role": "reporting", "agent_name": "Report Drafter" }
+  ],
+  "languages": [],
+  "execution": "not_started"
+}

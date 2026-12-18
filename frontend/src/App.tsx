@@ -11,6 +11,7 @@ import {
   Command,
   Database,
   FileText,
+  FolderKanban,
   LayoutDashboard,
   Landmark,
   DraftingCompass,
@@ -41,6 +42,7 @@ import { DevelopmentOperations } from './DevelopmentOperations'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
 import { PatternLibrary } from './PatternLibrary'
+import { LayoutsCenter } from './LayoutsCenter'
 import { InfrastructureCenter } from './InfrastructureCenter'
 import { ReportCenter } from './ReportCenter'
 import { ToolchainCenter } from './ToolchainCenter'
@@ -412,6 +414,10 @@ function App() {
           <a className="nav-item flex items-center gap-3" href="#toolchain">
             <TerminalSquare size={17} />
             <span>Toolchain</span>
+          </a>
+          <a className="nav-item flex items-center gap-3" href="#layouts">
+            <FolderKanban size={17} />
+            <span>Layouts</span>
           </a>
           <a className="nav-item flex items-center gap-3" href="#infrastructure">
             <Activity size={17} />
@@ -962,6 +968,7 @@ function App() {
           <KnowledgeGraph />
           <ReportCenter />
           <ToolchainCenter />
+          <LayoutsCenter />
           <InfrastructureCenter />
           <TreasuryCenter />
           <WorkflowCenter />
