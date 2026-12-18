@@ -123,9 +123,7 @@ pub(crate) struct SwarmMemberInput {
 
 impl SwarmMemberInput {
     pub(crate) fn validate(self) -> Result<Self, ApiError> {
-        let member_role = self
-            .member_role
-            .unwrap_or_else(|| "contributor".to_owned());
+        let member_role = self.member_role.unwrap_or_else(|| "contributor".to_owned());
         let member_role = member_role.trim();
         if member_role.is_empty() || member_role.chars().count() > 80 {
             return Err(ApiError::BadRequest(
@@ -565,10 +563,7 @@ async fn delete_assistant(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(crate) async fn assistant_by_id(
-    pool: &PgPool,
-    id: Uuid,
-) -> Result<AssistantProfile, ApiError> {
+pub(crate) async fn assistant_by_id(pool: &PgPool, id: Uuid) -> Result<AssistantProfile, ApiError> {
     sqlx::query_as::<_, AssistantProfile>(
         r#"
         SELECT id, name, focus, summary, capabilities, preferred_model, status,

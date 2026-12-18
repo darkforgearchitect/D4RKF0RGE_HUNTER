@@ -181,7 +181,8 @@ pub(crate) struct DeveloperPackAgentInput {
 
 impl DeveloperPackAgentInput {
     pub(crate) fn validate(self) -> Result<Self, ApiError> {
-        let proficiency = optional_text(self.proficiency).unwrap_or_else(|| "proficient".to_owned());
+        let proficiency =
+            optional_text(self.proficiency).unwrap_or_else(|| "proficient".to_owned());
         if !matches!(proficiency.as_str(), "learning" | "proficient" | "expert") {
             return Err(ApiError::BadRequest(
                 "proficiency must be learning, proficient, or expert".to_owned(),
@@ -290,7 +291,8 @@ pub(crate) async fn developer_pack_by_id(
     pool: &PgPool,
     id: Uuid,
 ) -> Result<DeveloperCapabilityPack, ApiError> {
-    let sql = format!("SELECT {PACK_COLUMNS} FROM developer_capability_packs AS pack WHERE pack.id = $1");
+    let sql =
+        format!("SELECT {PACK_COLUMNS} FROM developer_capability_packs AS pack WHERE pack.id = $1");
     sqlx::query_as::<_, DeveloperCapabilityPack>(&sql)
         .bind(id)
         .fetch_optional(pool)
@@ -583,7 +585,9 @@ async fn match_developer_capabilities_route(
     State(state): State<AppState>,
     Query(query): Query<DeveloperMatchQuery>,
 ) -> Result<Json<DeveloperCapabilityMatch>, ApiError> {
-    Ok(Json(match_developer_capabilities(&state.pool, query).await?))
+    Ok(Json(
+        match_developer_capabilities(&state.pool, query).await?,
+    ))
 }
 
 #[cfg(test)]
