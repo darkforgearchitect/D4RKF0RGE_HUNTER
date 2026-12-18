@@ -4831,3 +4831,80 @@
     align-self: flex-end;
   }
 }
+
+.capabilities-center {
+  margin-top: 16px;
+  scroll-margin-top: 70px;
+}
+
+.capability-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 17px;
+  border-bottom: 1px solid #242630;
+}
+
+.capability-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid #2a2c36;
+  border-radius: 999px;
+  color: #9a98a6;
+  background: #14151c;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.capability-tabs button.active,
+.capability-tabs button:hover {
+  color: #ebe8f7;
+  border-color: #6f5bb8;
+  background: #1b1828;
+}
+
+.capability-tabs button span:last-child {
+  color: #b7b4c4;
+  font-variant-numeric: tabular-nums;
+}
+
+.swarm-members {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #242630;
+}
+
+.swarm-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #242630;
+  border-radius: 10px;
+  background: #15161d;
+}
+
+.swarm-member-row strong {
+  display: block;
+  color: #e2e0ea;
+  font-size: 10px;
+}
+
+.swarm-member-row span {
+  color: #7f8290;
+  font-size: 9px;
+}
+
+.capabilities-center .agent-list-heading {
+  gap: 10px;
+}
+
+.capabilities-center .agent-list-heading .add-program-button {
+  padding: 6px 10px;
+  font-size: 8px;
+}

@@ -20,11 +20,15 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
 
 - `GET /health/live` — process liveness.
 - `GET /health/ready` — returns `503` until PostgreSQL is reachable.
-- `POST /mcp` — authenticated Streamable HTTP MCP endpoint. Tools are limited
-  to reading agents, knowledge, and lounge entries; saving a curated lounge
-  entry; adding a task to the manual workflow queue; and saving a report draft.
-  The server does not execute agents, shell commands, security tools, proofs of
-  concept, or patches. External MCP servers are not connected by this endpoint.
+- `POST /mcp` — authenticated Streamable HTTP MCP endpoint. Tools cover reading
+  agents, developer capability packs, swarm plans and members, assistant
+  profiles, knowledge, programs, knowledge relationships, lounge entries,
+  workflow tasks, and report drafts; creating developer packs, swarm plans,
+  swarm memberships, assistant profiles, lounge entries, and knowledge
+  relationships; and queuing or updating workflow tasks and report drafts.
+  Swarm and workflow records are bookkeeping only. The server does not execute
+  agents, shell commands, security tools, proofs of concept, or patches.
+  External MCP servers are not connected by this endpoint.
 - `GET /api/metrics` — process uptime, API-host CPU, memory, and mounted-storage
   usage, plus PostgreSQL connectivity and event-bus, agent-runtime, and
   model-runtime health. Service checks that are not integrated yet are explicitly
@@ -52,6 +56,26 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   assignment from existing tasks.
   Workflow records coordinate work only: they do not schedule jobs, invoke
   tools, or execute agents.
+- `GET /api/developer-capabilities`, `POST /api/developer-capabilities`,
+  `GET /api/developer-capabilities/{id}`,
+  `PUT /api/developer-capabilities/{id}`, and
+  `DELETE /api/developer-capabilities/{id}` — manage language-scoped developer
+  capability packs. Names are unique (maximum 100 characters), languages are
+  required (maximum 40), summaries are limited to 4,000 characters, and
+  capabilities follow the same 20×40 limit as agent profiles. States are
+  `planned`, `ready`, and `paused`. Packs are registry metadata only.
+- `GET /api/swarms`, `POST /api/swarms`, `GET /api/swarms/{id}`,
+  `PUT /api/swarms/{id}`, and `DELETE /api/swarms/{id}` — manage swarm
+  orchestration plans. Coordination modes are `manual`, `round_robin`, and
+  `lead_follower`; plan states are `draft`, `staged`, `active`, `paused`, and
+  `archived`. Plans document intended coordination only and never launch agents.
+- `GET /api/swarms/{id}/members`, `POST /api/swarms/{id}/members`, and
+  `DELETE /api/swarms/{swarm_id}/members/{member_id}` — assign or remove agent
+  profiles from a swarm plan. Membership is registry metadata only.
+- `GET /api/assistants`, `POST /api/assistants`, `GET /api/assistants/{id}`,
+  `PUT /api/assistants/{id}`, and `DELETE /api/assistants/{id}` — manage
+  assistant capability profiles with focus areas, optional preferred models,
+  and capability lists. Profiles are registry metadata only.
 - `GET /api/agents` — list registered agent profiles. The response is marked
   `registry_only`; this endpoint does not execute agents or report runtime
   activity.

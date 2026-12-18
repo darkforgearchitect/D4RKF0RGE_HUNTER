@@ -5,6 +5,10 @@ import type {
   AgentLoungeOverview,
   AgentWriteInput,
   AgentStatus,
+  AssistantProfile,
+  AssistantProfileWriteInput,
+  DeveloperCapabilityPack,
+  DeveloperCapabilityPackWriteInput,
   KnowledgeItem,
   KnowledgeItemFilters,
   KnowledgeItemWriteInput,
@@ -18,6 +22,10 @@ import type {
   ProgramWriteInput,
   Report,
   ReportWriteInput,
+  SwarmMember,
+  SwarmMemberWriteInput,
+  SwarmPlan,
+  SwarmPlanWriteInput,
   Toolchain,
   TreasuryEntry,
   TreasuryEntryInput,
@@ -248,5 +256,102 @@ export const api = {
       `/api/treasury/entries/${encodeURIComponent(id)}/reconcile`,
       { method: 'POST' },
     )
+  },
+  developerCapabilities(signal?: AbortSignal) {
+    return get<DeveloperCapabilityPack[]>('/api/developer-capabilities', signal)
+  },
+  createDeveloperCapability(input: DeveloperCapabilityPackWriteInput) {
+    return request<DeveloperCapabilityPack>('/api/developer-capabilities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateDeveloperCapability(id: string, input: DeveloperCapabilityPackWriteInput) {
+    return request<DeveloperCapabilityPack>(
+      `/api/developer-capabilities/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+    )
+  },
+  async deleteDeveloperCapability(id: string) {
+    const response = await fetch(`/api/developer-capabilities/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  swarms(signal?: AbortSignal) {
+    return get<SwarmPlan[]>('/api/swarms', signal)
+  },
+  createSwarm(input: SwarmPlanWriteInput) {
+    return request<SwarmPlan>('/api/swarms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateSwarm(id: string, input: SwarmPlanWriteInput) {
+    return request<SwarmPlan>(`/api/swarms/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteSwarm(id: string) {
+    const response = await fetch(`/api/swarms/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  swarmMembers(swarmId: string, signal?: AbortSignal) {
+    return get<SwarmMember[]>(`/api/swarms/${encodeURIComponent(swarmId)}/members`, signal)
+  },
+  addSwarmMember(swarmId: string, input: SwarmMemberWriteInput) {
+    return request<SwarmMember>(`/api/swarms/${encodeURIComponent(swarmId)}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async removeSwarmMember(swarmId: string, memberId: string) {
+    const response = await fetch(
+      `/api/swarms/${encodeURIComponent(swarmId)}/members/${encodeURIComponent(memberId)}`,
+      { method: 'DELETE' },
+    )
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  assistants(signal?: AbortSignal) {
+    return get<AssistantProfile[]>('/api/assistants', signal)
+  },
+  createAssistant(input: AssistantProfileWriteInput) {
+    return request<AssistantProfile>('/api/assistants', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateAssistant(id: string, input: AssistantProfileWriteInput) {
+    return request<AssistantProfile>(`/api/assistants/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteAssistant(id: string) {
+    const response = await fetch(`/api/assistants/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
   },
 }

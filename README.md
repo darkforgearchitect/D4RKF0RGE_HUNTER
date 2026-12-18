@@ -363,6 +363,22 @@ Capabilities:
 
 ---
 
+## Capability Registry
+
+Purpose:
+
+Document dynamic developer packs, swarm orchestration plans, and assistant
+profiles without executing them.
+
+Capabilities:
+
+- Language-scoped developer capability packs
+- Swarm plan objectives and coordination modes
+- Swarm membership assignment from the agent registry
+- Assistant focus areas, models, and capability lists
+
+---
+
 ## Knowledge Graph Explorer
 
 Capabilities:

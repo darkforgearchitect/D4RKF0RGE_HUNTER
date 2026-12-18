@@ -18,6 +18,7 @@ use tokio::sync::broadcast;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
+mod capabilities;
 mod mcp;
 
 #[derive(Clone)]
@@ -56,6 +57,7 @@ impl AppState {
 pub fn app(state: AppState) -> Router {
     Router::new()
         .nest("/mcp", mcp::router(state.clone()))
+        .merge(capabilities::router())
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
@@ -2181,6 +2183,63 @@ mod tests {
         assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["result"]["serverInfo"]["name"], "d4rkf0rge-research");
+    }
+
+    #[tokio::test]
+    async fn mcp_lists_expanded_research_tools() {
+        let response = app(AppState::test_state().with_mcp_token(Some("secret".to_owned())))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp")
+                    .header("authorization", "Bearer secret")
+                    .header("host", "localhost")
+                    .header("content-type", "application/json")
+                    .header("accept", "application/json, text/event-stream")
+                    .header("mcp-session-id", "test-session")
+                    .body(Body::from(
+                        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        let names: Vec<&str> = body["result"]["tools"]
+            .as_array()
+            .expect("tools array")
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        for expected in [
+            "search_programs",
+            "list_knowledge_relations",
+            "create_knowledge_relation",
+            "list_workflow_tasks",
+            "update_workflow_task",
+            "list_report_drafts",
+            "update_report_draft",
+            "list_agent_profiles",
+            "search_knowledge",
+            "queue_workflow_task",
+            "create_report_draft",
+            "list_developer_capability_packs",
+            "create_developer_capability_pack",
+            "list_swarm_plans",
+            "create_swarm_plan",
+            "list_swarm_members",
+            "add_swarm_member",
+            "list_assistant_profiles",
+            "create_assistant_profile",
+        ] {
+            assert!(
+                names.contains(&expected),
+                "missing MCP tool {expected}; got {names:?}"
+            );
+        }
     }
 
     #[test]
