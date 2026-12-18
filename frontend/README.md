@@ -36,6 +36,8 @@ generate projects or run workflows. Development Operations shows elite-team
 swarm membership, language-pack coverage, blueprint inventory, and coverage
 gaps in one panel. Workflow Center can link tasks to a developer pack or
 blueprint and ranks Elite Development Team members first when suggesting
-assignees; suggestions are recommendations only. The Agent Registry catalogs
-responsibilities and capabilities; it does not execute agents or report
-runtime activity. Other command-center modules remain roadmap items.
+assignees; suggestions are recommendations only. Infrastructure Operations
+includes an orchestrator registry for Task Scheduler, Workflow Engine, and
+Event Bus status (catalog only). The Agent Registry catalogs responsibilities
+and capabilities; it does not execute agents or report runtime activity. Other
+command-center modules remain roadmap items.

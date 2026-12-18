@@ -122,6 +122,48 @@ export interface ServiceHealth {
   detail: string
 }
 
+export type OrchestratorComponentKind =
+  | 'task_scheduler'
+  | 'workflow_engine'
+  | 'event_bus'
+
+export type OrchestratorComponentStatus =
+  | 'planned'
+  | 'staged'
+  | 'not_configured'
+  | 'ready'
+  | 'paused'
+
+export interface OrchestratorComponent {
+  id: string
+  name: string
+  kind: OrchestratorComponentKind
+  status: OrchestratorComponentStatus
+  summary: string
+  detail: string
+  created_at: string
+  updated_at: string
+}
+
+export interface OrchestratorOverview {
+  components: OrchestratorComponent[]
+  summary: {
+    component_count: number
+    planned: number
+    staged: number
+    not_configured: number
+    ready: number
+    paused: number
+  }
+  execution: string
+}
+
+export interface OrchestratorComponentWriteInput {
+  status: OrchestratorComponentStatus
+  summary: string
+  detail: string
+}
+
 export type AgentProfileStatus = 'planned' | 'ready' | 'paused'
 
 export interface Agent {

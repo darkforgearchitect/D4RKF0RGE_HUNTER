@@ -36,9 +36,16 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   External MCP servers are not connected by this endpoint.
 - `GET /api/metrics` — process uptime, API-host CPU, memory, and mounted-storage
   usage, plus PostgreSQL connectivity and event-bus, agent-runtime, and
-  model-runtime health. Service checks that are not integrated yet are explicitly
-  marked `not_configured`; host samples are measured when requested and are not
-  persisted.
+  model-runtime health. Event-bus detail is enriched from the orchestrator
+  registry when present. Service checks that are not integrated yet are
+  explicitly marked `not_configured`; host samples are measured when requested
+  and are not persisted.
+- `GET /api/orchestrator` — list Task Scheduler, Workflow Engine, and Event Bus
+  registry rows with status counts. `GET`/`PUT /api/orchestrator/{id}` retrieve
+  or update status, summary, and detail. Catalog only; nothing is scheduled or
+  executed (`execution: "not_started"`).
+- Migration `0015_orchestrator_registry.sql` seeds the three orchestrator
+  components.
 - `GET /api/toolchain` — returns the static tool catalog with each tool marked
   `not_checked`; it does not inspect installed binaries or start tool processes.
 - `GET /api/treasury` — returns the newest 100 ledger entries, lifetime totals
