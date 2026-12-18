@@ -372,7 +372,9 @@ profiles without executing them.
 
 Capabilities:
 
-- Language-scoped developer capability packs
+- Language-scoped developer capability packs, seeded for the platform languages
+- Agent links to developer packs with learning, proficient, or expert proficiency
+- Developer pack filters and capability-to-agent matching
 - Swarm plan objectives and coordination modes
 - Swarm membership assignment from the agent registry
 - Assistant focus areas, models, and capability lists

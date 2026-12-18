@@ -23,9 +23,12 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
 - `POST /mcp` — authenticated Streamable HTTP MCP endpoint. Tools cover reading
   agents, developer capability packs, swarm plans and members, assistant
   profiles, knowledge, programs, knowledge relationships, lounge entries,
-  workflow tasks, and report drafts; creating developer packs, swarm plans,
-  swarm memberships, assistant profiles, lounge entries, and knowledge
-  relationships; and queuing or updating workflow tasks and report drafts.
+  workflow tasks, and report drafts; filtering developer packs, listing their
+  linked agents, and matching a capability or language to packs and agents;
+  creating developer packs, swarm plans, swarm memberships, assistant profiles,
+  lounge entries, and knowledge relationships; updating developer packs and
+  linking agents to them; and queuing or updating workflow tasks and report
+  drafts.
   Swarm and workflow records are bookkeeping only. The server does not execute
   agents, shell commands, security tools, proofs of concept, or patches.
   External MCP servers are not connected by this endpoint.
@@ -64,6 +67,22 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   required (maximum 40), summaries are limited to 4,000 characters, and
   capabilities follow the same 20×40 limit as agent profiles. States are
   `planned`, `ready`, and `paused`. Packs are registry metadata only.
+  Migrations seed packs for Rust, Python, TypeScript, React, PostgreSQL, Go,
+  C++, and Solidity; seeds never overwrite packs with the same name.
+  The list accepts optional `q` (name or summary), `language`, `capability`
+  (case-insensitive exact entry), and `status` filters plus `limit` (1–200,
+  default 100) and `offset`. Each pack reports its linked `agent_count`.
+- `GET /api/developer-capabilities/{id}/agents`,
+  `POST /api/developer-capabilities/{id}/agents`, and
+  `DELETE /api/developer-capabilities/{id}/agents/{agent_id}` — link agent
+  profiles to a pack with a `learning`, `proficient` (default), or `expert`
+  proficiency. Posting returns `201` for a new link and `200` when an existing
+  link's proficiency is updated. Links are removed with their pack or agent.
+- `GET /api/developer-capabilities/match?capability=…&language=…` — return the
+  packs and agent profiles that cover a capability, a language, or both. Agents
+  match through pack links or their own profile capabilities, and each result
+  names its `source`. The response is a recommendation with
+  `execution: "not_started"`; it does not assign or run anything.
 - `GET /api/swarms`, `POST /api/swarms`, `GET /api/swarms/{id}`,
   `PUT /api/swarms/{id}`, and `DELETE /api/swarms/{id}` — manage swarm
   orchestration plans. Coordination modes are `manual`, `round_robin`, and
