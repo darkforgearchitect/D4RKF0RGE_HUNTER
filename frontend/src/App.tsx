@@ -40,6 +40,7 @@ import { CapabilitiesCenter } from './CapabilitiesCenter'
 import { DevelopmentOperations } from './DevelopmentOperations'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
+import { PatternLibrary } from './PatternLibrary'
 import { InfrastructureCenter } from './InfrastructureCenter'
 import { ReportCenter } from './ReportCenter'
 import { ToolchainCenter } from './ToolchainCenter'
@@ -389,6 +390,10 @@ function App() {
           <a className="nav-item flex items-center gap-3" href="#agent-lounge">
             <MessagesSquare size={17} />
             <span>Agent Lounge</span>
+          </a>
+          <a className="nav-item flex items-center gap-3" href="#pattern-library">
+            <Layers3 size={17} />
+            <span>Pattern library</span>
           </a>
           <a className="nav-item flex items-center gap-3" href="#knowledge">
             <BookOpen size={17} />
@@ -952,6 +957,7 @@ function App() {
           <CapabilitiesCenter />
           <BlueprintCenter />
           <AgentLounge />
+          <PatternLibrary />
           <KnowledgeCenter />
           <KnowledgeGraph />
           <ReportCenter />

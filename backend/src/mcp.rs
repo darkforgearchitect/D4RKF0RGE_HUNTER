@@ -44,6 +44,7 @@ use super::{
         load_orchestrator_overview, orchestrator_component_by_id, save_orchestrator_component,
         OrchestratorComponentUpdate,
     },
+    patterns::{insert_pattern, load_pattern_overview, save_pattern, PatternFilters, PatternInput},
     validate_agent_experience_references, validate_workflow_agent, validate_workflow_handoffs,
     Agent, AgentExperience, AgentExperienceInput, AgentLoungeEvent, ApiError, AppState,
     KnowledgeItem, KnowledgeRelation, KnowledgeRelationInput, Program, ProgramFilters, Report,
@@ -255,6 +256,63 @@ struct UpdateOrchestratorComponentParams {
     summary: String,
     #[serde(default)]
     detail: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SearchPatternsParams {
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    tag: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct PatternParams {
+    title: String,
+    #[serde(default)]
+    summary: String,
+    language: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    blueprint_id: Option<String>,
+    #[serde(default)]
+    knowledge_item_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct UpdatePatternParams {
+    id: String,
+    title: String,
+    #[serde(default)]
+    summary: String,
+    language: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    blueprint_id: Option<String>,
+    #[serde(default)]
+    knowledge_item_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1553,12 +1611,93 @@ impl D4rkforgeMcp {
         .map_err(api_error)?;
         json_result(&component)
     }
+
+    #[tool(
+        name = "list_pattern_library",
+        description = "List or filter pattern library entries by text, language, tag, status, or developer pack. Organizational memory catalog only; patterns are not applied or executed."
+    )]
+    async fn list_pattern_library(
+        &self,
+        Parameters(params): Parameters<SearchPatternsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let overview = load_pattern_overview(
+            &self.state.pool,
+            PatternFilters {
+                q: params.query,
+                language: params.language,
+                tag: params.tag,
+                status: params.status,
+                pack_id: parse_uuid(params.pack_id, "pack_id")?,
+                limit: Some(checked_limit(params.limit)?),
+                offset: None,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&overview)
+    }
+
+    #[tool(
+        name = "create_pattern_library_entry",
+        description = "Create a pattern library entry with language, tags, optional pack/blueprint/knowledge links. Registry only."
+    )]
+    async fn create_pattern_library_entry(
+        &self,
+        Parameters(params): Parameters<PatternParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let pattern = insert_pattern(
+            &self.state.pool,
+            PatternInput {
+                title: params.title,
+                summary: params.summary,
+                language: params.language,
+                tags: params.tags,
+                body: params.body,
+                pack_id: parse_uuid(params.pack_id, "pack_id")?,
+                blueprint_id: parse_uuid(params.blueprint_id, "blueprint_id")?,
+                knowledge_item_id: parse_uuid(params.knowledge_item_id, "knowledge_item_id")?,
+                status: params.status,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&pattern)
+    }
+
+    #[tool(
+        name = "update_pattern_library_entry",
+        description = "Update a pattern library entry. Registry bookkeeping only; does not apply the pattern to code or systems."
+    )]
+    async fn update_pattern_library_entry(
+        &self,
+        Parameters(params): Parameters<UpdatePatternParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id = require_uuid(&params.id, "id")?;
+        let pattern = save_pattern(
+            &self.state.pool,
+            id,
+            PatternInput {
+                title: params.title,
+                summary: params.summary,
+                language: params.language,
+                tags: params.tags,
+                body: params.body,
+                pack_id: parse_uuid(params.pack_id, "pack_id")?,
+                blueprint_id: parse_uuid(params.blueprint_id, "blueprint_id")?,
+                knowledge_item_id: parse_uuid(params.knowledge_item_id, "knowledge_item_id")?,
+                status: params.status,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&pattern)
+    }
 }
 
 #[tool_handler(
     name = "d4rkf0rge-research",
     version = "0.1.0",
-    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development operations overview, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, workflows, report drafts, and orchestrator component status. Blueprints, swarm plans, workflow records, and orchestrator rows are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
+    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development operations overview, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, pattern library, workflows, report drafts, and orchestrator component status. Blueprints, swarm plans, workflow records, pattern entries, and orchestrator rows are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
 )]
 impl ServerHandler for D4rkforgeMcp {}
 

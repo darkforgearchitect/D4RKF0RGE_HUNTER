@@ -46,6 +46,11 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   executed (`execution: "not_started"`).
 - Migration `0015_orchestrator_registry.sql` seeds the three orchestrator
   components.
+- `GET /api/pattern-library`, `POST /api/pattern-library`,
+  `GET`/`PUT`/`DELETE /api/pattern-library/{id}` — manage reusable pattern
+  library entries (language, tags, body, optional pack/blueprint/knowledge
+  links). Migration `0016_pattern_library.sql` seeds starter patterns.
+  Catalog only; patterns are not applied or executed.
 - `GET /api/toolchain` — returns the static tool catalog with each tool marked
   `not_checked`; it does not inspect installed binaries or start tool processes.
 - `GET /api/treasury` — returns the newest 100 ledger entries, lifetime totals
