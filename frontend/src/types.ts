@@ -213,6 +213,43 @@ export interface PatternWriteInput {
   status: CapabilityProfileStatus
 }
 
+export interface LayoutRole {
+  role: string
+  agent_name: string
+}
+
+export interface AgentLayout {
+  id: string
+  name: string
+  kind: string
+  status: string
+  summary: string
+  coordination_mode: string | null
+  roles: LayoutRole[]
+  languages: string[]
+  execution: string
+  source?: string
+}
+
+export interface DeploymentTarget {
+  id: string
+  name: string
+  kind: string
+  status: string
+  summary: string
+  platform: string
+  services: string[]
+  notes: string
+  execution: string
+  source?: string
+}
+
+export interface LayoutCatalog<T> {
+  items: T[]
+  summary: { total: number }
+  execution: string
+}
+
 export type AgentProfileStatus = 'planned' | 'ready' | 'paused'
 
 export interface Agent {

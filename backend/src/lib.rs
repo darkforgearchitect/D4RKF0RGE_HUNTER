@@ -22,6 +22,7 @@ mod blueprints;
 mod capabilities;
 mod developer;
 mod development_ops;
+mod layouts;
 mod mcp;
 mod orchestrator;
 mod patterns;
@@ -68,6 +69,7 @@ pub fn app(state: AppState) -> Router {
         .merge(development_ops::router())
         .merge(orchestrator::router())
         .merge(patterns::router())
+        .merge(layouts::router())
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
@@ -2485,6 +2487,8 @@ mod tests {
             "list_pattern_library",
             "create_pattern_library_entry",
             "update_pattern_library_entry",
+            "list_agent_layouts",
+            "list_deployment_targets",
         ] {
             assert!(
                 names.contains(&expected),

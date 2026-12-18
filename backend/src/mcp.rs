@@ -39,6 +39,7 @@ use super::{
         DeveloperMatchQuery, DeveloperPackAgentInput, DeveloperPackFilters,
     },
     development_ops::load_development_operations,
+    layouts::{list_agent_layouts_for_mcp, list_deployments_for_mcp},
     load_workflow_assignee_suggestions,
     orchestrator::{
         load_orchestrator_overview, orchestrator_component_by_id, save_orchestrator_component,
@@ -1692,12 +1693,30 @@ impl D4rkforgeMcp {
         .map_err(api_error)?;
         json_result(&pattern)
     }
+
+    #[tool(
+        name = "list_agent_layouts",
+        description = "List agent layout manifests from the agents/ catalog (swarm and assistant layouts). Registry files only; agents are not started."
+    )]
+    async fn list_agent_layouts(&self) -> Result<CallToolResult, ErrorData> {
+        let catalog = list_agent_layouts_for_mcp().map_err(api_error)?;
+        json_result(&catalog)
+    }
+
+    #[tool(
+        name = "list_deployment_targets",
+        description = "List deployment target manifests from the deployments/ catalog. Registry files only; nothing is provisioned or started."
+    )]
+    async fn list_deployment_targets(&self) -> Result<CallToolResult, ErrorData> {
+        let catalog = list_deployments_for_mcp().map_err(api_error)?;
+        json_result(&catalog)
+    }
 }
 
 #[tool_handler(
     name = "d4rkf0rge-research",
     version = "0.1.0",
-    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development operations overview, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, pattern library, workflows, report drafts, and orchestrator component status. Blueprints, swarm plans, workflow records, pattern entries, and orchestrator rows are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
+    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development operations overview, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, pattern library, agent/deployment layout catalogs, workflows, report drafts, and orchestrator component status. Layouts, blueprints, swarm plans, workflow records, pattern entries, and orchestrator rows are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
 )]
 impl ServerHandler for D4rkforgeMcp {}
 

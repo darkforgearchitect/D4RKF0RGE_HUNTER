@@ -51,6 +51,12 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   library entries (language, tags, body, optional pack/blueprint/knowledge
   links). Migration `0016_pattern_library.sql` seeds starter patterns.
   Catalog only; patterns are not applied or executed.
+- `GET /api/agent-layouts`, `GET /api/agent-layouts/{id}` — list or retrieve JSON
+  manifests from the repository `agents/` directory.
+- `GET /api/deployments`, `GET /api/deployments/{id}` — list or retrieve JSON
+  manifests from the repository `deployments/` directory. Both catalogs are
+  file-backed registry metadata only (`execution: "not_started"`). Override the
+  repo root with `D4RKF0RGE_ROOT` when the API does not run next to those folders.
 - `GET /api/toolchain` — returns the static tool catalog with each tool marked
   `not_checked`; it does not inspect installed binaries or start tool processes.
 - `GET /api/treasury` — returns the newest 100 ledger entries, lifetime totals

@@ -1,0 +1,26 @@
+{
+  "id": "elite-development-team",
+  "name": "Elite Development Team",
+  "kind": "swarm_layout",
+  "status": "staged",
+  "summary": "Lead/follower swarm covering language packs, blueprints, and handoffs without execution.",
+  "coordination_mode": "lead_follower",
+  "roles": [
+    { "role": "lead", "agent_name": "Elite Lead Architect" },
+    { "role": "generator", "agent_name": "Elite Code Generator" },
+    { "role": "reviewer", "agent_name": "Elite Code Reviewer" },
+    { "role": "tester", "agent_name": "Elite Test Engineer" },
+    { "role": "writer", "agent_name": "Elite Tech Writer" }
+  ],
+  "languages": [
+    "Rust",
+    "Python",
+    "TypeScript",
+    "React",
+    "PostgreSQL",
+    "Go",
+    "C++",
+    "Solidity"
+  ],
+  "execution": "not_started"
+}

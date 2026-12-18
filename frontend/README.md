@@ -40,6 +40,7 @@ assignees; suggestions are recommendations only. Infrastructure Operations
 includes an orchestrator registry for Task Scheduler, Workflow Engine, and
 Event Bus status (catalog only). Pattern Library catalogs reusable engineering
 and research patterns linked to packs (organizational memory; not applied
-automatically). The Agent Registry catalogs responsibilities and capabilities;
-it does not execute agents or report runtime activity. Other command-center
-modules remain roadmap items.
+automatically). Layouts & deployments lists file-backed manifests from
+`agents/` and `deployments/` without starting processes. The Agent Registry
+catalogs responsibilities and capabilities; it does not execute agents or
+report runtime activity. Other command-center modules remain roadmap items.

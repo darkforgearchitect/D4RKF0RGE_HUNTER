@@ -1,0 +1,11 @@
+{
+  "id": "command-center-lab",
+  "name": "Command Center lab",
+  "kind": "lab",
+  "status": "planned",
+  "summary": "Isolated lab target for registry validation and telemetry dry-runs.",
+  "platform": "linux",
+  "services": ["api", "frontend", "postgres", "ollama"],
+  "notes": "Ollama and vector storage are planned; not provisioned by this catalog.",
+  "execution": "not_started"
+}
