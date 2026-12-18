@@ -117,8 +117,10 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   language, stack entries, outline steps, and an optional link to a developer
   capability pack. The list accepts `q`, `language`, `stack`, `status`,
   `pack_id`, `limit` (1–200, default 100), and `offset`. Migrations seed Axum,
-  React, and Solidity examples when those packs exist. Blueprints are registry
-  metadata only and never generate scaffolds.
+  React, and Solidity blueprints; migration `0014_blueprint_coverage_gaps.sql`
+  adds Python, TypeScript, PostgreSQL, Go, and C++ outlines so every language
+  pack has at least one development blueprint. Blueprints are registry metadata
+  only and never generate scaffolds.
 - `GET /api/research-blueprints`, `POST /api/research-blueprints`,
   `GET /api/research-blueprints/{id}`, `PUT /api/research-blueprints/{id}`, and
   `DELETE /api/research-blueprints/{id}` — manage research engagement blueprints
