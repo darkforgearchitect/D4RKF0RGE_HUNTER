@@ -23,12 +23,12 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
 - `POST /mcp` — authenticated Streamable HTTP MCP endpoint. Tools cover reading
   agents, developer capability packs, swarm plans and members, assistant
   profiles, knowledge, programs, knowledge relationships, lounge entries,
-  workflow tasks, and report drafts; filtering developer packs, listing their
+  workflow tasks, and report drafts;   filtering developer packs, listing their
   linked agents, and matching a capability or language to packs and agents;
-  creating developer packs, swarm plans, swarm memberships, assistant profiles,
-  lounge entries, and knowledge relationships; updating developer packs and
-  linking agents to them; and queuing or updating workflow tasks and report
-  drafts.
+  listing and updating development and research blueprints; creating developer
+  packs, blueprints, swarm plans, swarm memberships, assistant profiles, lounge
+  entries, and knowledge relationships; updating developer packs and linking
+  agents to them; and queuing or updating workflow tasks and report drafts.
   Swarm and workflow records are bookkeeping only. The server does not execute
   agents, shell commands, security tools, proofs of concept, or patches.
   External MCP servers are not connected by this endpoint.
@@ -95,6 +95,22 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   `PUT /api/assistants/{id}`, and `DELETE /api/assistants/{id}` — manage
   assistant capability profiles with focus areas, optional preferred models,
   and capability lists. Profiles are registry metadata only.
+- `GET /api/development-blueprints`, `POST /api/development-blueprints`,
+  `GET /api/development-blueprints/{id}`,
+  `PUT /api/development-blueprints/{id}`, and
+  `DELETE /api/development-blueprints/{id}` — manage development blueprints with
+  language, stack entries, outline steps, and an optional link to a developer
+  capability pack. The list accepts `q`, `language`, `stack`, `status`,
+  `pack_id`, `limit` (1–200, default 100), and `offset`. Migrations seed Axum,
+  React, and Solidity examples when those packs exist. Blueprints are registry
+  metadata only and never generate scaffolds.
+- `GET /api/research-blueprints`, `POST /api/research-blueprints`,
+  `GET /api/research-blueprints/{id}`, `PUT /api/research-blueprints/{id}`, and
+  `DELETE /api/research-blueprints/{id}` — manage research engagement blueprints
+  with planning and reporting steps and optional links to a program or report
+  draft. The list accepts `q`, `engagement_focus`, `status`, `program_id`,
+  `report_id`, `limit`, and `offset`. Seeds cover public, private, and VDP
+  engagement templates. Blueprints document workflows only.
 - `GET /api/agents` — list registered agent profiles. The response is marked
   `registry_only`; this endpoint does not execute agents or report runtime
   activity.

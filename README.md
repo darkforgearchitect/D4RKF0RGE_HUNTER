@@ -381,6 +381,22 @@ Capabilities:
 
 ---
 
+## Blueprint Registry
+
+Purpose:
+
+Catalog reusable development scaffolds and research engagement plans without
+generating projects or running workflows.
+
+Capabilities:
+
+- Development blueprints with language, stack, outline steps, and optional pack links
+- Research blueprints with planning and reporting steps
+- Optional links from research blueprints to programs and report drafts
+- Filters across language, stack, engagement focus, and status
+
+---
+
 ## Knowledge Graph Explorer
 
 Capabilities:

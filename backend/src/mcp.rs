@@ -23,6 +23,12 @@ use uuid::Uuid;
 
 use super::{
     agent_experience_by_id,
+    blueprints::{
+        insert_development_blueprint, insert_research_blueprint, save_development_blueprint,
+        save_research_blueprint, search_development_blueprints, search_research_blueprints,
+        DevelopmentBlueprintFilters, DevelopmentBlueprintInput, ResearchBlueprintFilters,
+        ResearchBlueprintInput,
+    },
     capabilities::{
         AssistantProfile, AssistantProfileInput, SwarmMember, SwarmMemberInput, SwarmPlan,
         SwarmPlanInput,
@@ -199,6 +205,108 @@ struct MatchDeveloperCapabilitiesParams {
     language: Option<String>,
     #[serde(default)]
     limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SearchDevelopmentBlueprintsParams {
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    stack: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DevelopmentBlueprintParams {
+    name: String,
+    language: String,
+    #[serde(default)]
+    stack: Vec<String>,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    outline_steps: Vec<String>,
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct UpdateDevelopmentBlueprintParams {
+    id: String,
+    name: String,
+    language: String,
+    #[serde(default)]
+    stack: Vec<String>,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    outline_steps: Vec<String>,
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SearchResearchBlueprintsParams {
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    engagement_focus: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    program_id: Option<String>,
+    #[serde(default)]
+    report_id: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ResearchBlueprintParams {
+    name: String,
+    engagement_focus: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    planning_steps: Vec<String>,
+    #[serde(default)]
+    reporting_steps: Vec<String>,
+    #[serde(default)]
+    program_id: Option<String>,
+    #[serde(default)]
+    report_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct UpdateResearchBlueprintParams {
+    id: String,
+    name: String,
+    engagement_focus: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    planning_steps: Vec<String>,
+    #[serde(default)]
+    reporting_steps: Vec<String>,
+    #[serde(default)]
+    program_id: Option<String>,
+    #[serde(default)]
+    report_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -389,6 +497,162 @@ impl D4rkforgeMcp {
         .await
         .map_err(api_error)?;
         json_result(&result)
+    }
+
+    #[tool(
+        name = "list_development_blueprints",
+        description = "List or filter development blueprints by text, language, stack entry, status, or linked developer pack. Registry only; scaffolds are not generated."
+    )]
+    async fn list_development_blueprints(
+        &self,
+        Parameters(params): Parameters<SearchDevelopmentBlueprintsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let blueprints = search_development_blueprints(
+            &self.state.pool,
+            DevelopmentBlueprintFilters {
+                q: params.query,
+                language: params.language,
+                stack: params.stack,
+                status: params.status,
+                pack_id: parse_uuid(params.pack_id, "pack_id")?,
+                limit: Some(checked_limit(params.limit)?),
+                offset: None,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&blueprints)
+    }
+
+    #[tool(
+        name = "create_development_blueprint",
+        description = "Register a development blueprint with language, stack, outline steps, and an optional developer pack link. Registry only."
+    )]
+    async fn create_development_blueprint(
+        &self,
+        Parameters(params): Parameters<DevelopmentBlueprintParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let blueprint = insert_development_blueprint(
+            &self.state.pool,
+            DevelopmentBlueprintInput {
+                name: params.name,
+                language: params.language,
+                stack: params.stack,
+                summary: params.summary,
+                outline_steps: params.outline_steps,
+                pack_id: parse_uuid(params.pack_id, "pack_id")?,
+                status: params.status,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&blueprint)
+    }
+
+    #[tool(
+        name = "update_development_blueprint",
+        description = "Replace a development blueprint's fields, including optional pack link and status. Registry only."
+    )]
+    async fn update_development_blueprint(
+        &self,
+        Parameters(params): Parameters<UpdateDevelopmentBlueprintParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id = require_uuid(&params.id, "id")?;
+        let blueprint = save_development_blueprint(
+            &self.state.pool,
+            id,
+            DevelopmentBlueprintInput {
+                name: params.name,
+                language: params.language,
+                stack: params.stack,
+                summary: params.summary,
+                outline_steps: params.outline_steps,
+                pack_id: parse_uuid(params.pack_id, "pack_id")?,
+                status: params.status,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&blueprint)
+    }
+
+    #[tool(
+        name = "list_research_blueprints",
+        description = "List or filter research and program engagement blueprints by text, focus, status, program, or report. Registry only."
+    )]
+    async fn list_research_blueprints(
+        &self,
+        Parameters(params): Parameters<SearchResearchBlueprintsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let blueprints = search_research_blueprints(
+            &self.state.pool,
+            ResearchBlueprintFilters {
+                q: params.query,
+                engagement_focus: params.engagement_focus,
+                status: params.status,
+                program_id: parse_uuid(params.program_id, "program_id")?,
+                report_id: parse_uuid(params.report_id, "report_id")?,
+                limit: Some(checked_limit(params.limit)?),
+                offset: None,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&blueprints)
+    }
+
+    #[tool(
+        name = "create_research_blueprint",
+        description = "Register a research blueprint with planning and reporting steps, optionally linked to a program or report draft. Registry only."
+    )]
+    async fn create_research_blueprint(
+        &self,
+        Parameters(params): Parameters<ResearchBlueprintParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let blueprint = insert_research_blueprint(
+            &self.state.pool,
+            ResearchBlueprintInput {
+                name: params.name,
+                engagement_focus: params.engagement_focus,
+                summary: params.summary,
+                planning_steps: params.planning_steps,
+                reporting_steps: params.reporting_steps,
+                program_id: parse_uuid(params.program_id, "program_id")?,
+                report_id: parse_uuid(params.report_id, "report_id")?,
+                status: params.status,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&blueprint)
+    }
+
+    #[tool(
+        name = "update_research_blueprint",
+        description = "Replace a research blueprint's fields, including optional program and report links. Registry only."
+    )]
+    async fn update_research_blueprint(
+        &self,
+        Parameters(params): Parameters<UpdateResearchBlueprintParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id = require_uuid(&params.id, "id")?;
+        let blueprint = save_research_blueprint(
+            &self.state.pool,
+            id,
+            ResearchBlueprintInput {
+                name: params.name,
+                engagement_focus: params.engagement_focus,
+                summary: params.summary,
+                planning_steps: params.planning_steps,
+                reporting_steps: params.reporting_steps,
+                program_id: parse_uuid(params.program_id, "program_id")?,
+                report_id: parse_uuid(params.report_id, "report_id")?,
+                status: params.status,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&blueprint)
     }
 
     #[tool(
@@ -1168,7 +1432,7 @@ impl D4rkforgeMcp {
 #[tool_handler(
     name = "d4rkf0rge-research",
     version = "0.1.0",
-    instructions = "Curated, data-oriented research tools for agents, developer capability packs, swarm orchestration plans, assistant profiles, programs, knowledge, workflows, and report drafts. Swarm and workflow records are bookkeeping only; this server does not execute agents, shell commands, security tools, proofs of concept, or patches."
+    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, workflows, and report drafts. Blueprints, swarm plans, and workflow records are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
 )]
 impl ServerHandler for D4rkforgeMcp {}
 

@@ -29,6 +29,9 @@ directed, labeled relationships between library entries. The Capability Registry
 catalogs developer packs, swarm orchestration plans with membership, and
 assistant profiles; it does not execute packs, swarms, or assistants. Its
 Developer tab filters packs, links agent profiles to packs with a proficiency,
-and looks up which packs and agents cover a capability or language. The Agent
-Registry catalogs responsibilities and capabilities; it does not execute agents
-or report runtime activity. Other command-center modules remain roadmap items.
+and looks up which packs and agents cover a capability or language. The Blueprint
+Registry catalogs development scaffolds and research engagement plans, with
+optional links to developer packs, programs, and report drafts; it does not
+generate projects or run workflows. The Agent Registry catalogs responsibilities
+and capabilities; it does not execute agents or report runtime activity. Other
+command-center modules remain roadmap items.
