@@ -279,3 +279,124 @@ export interface TreasuryEntryInput {
   reference: string | null
   memo: string | null
 }
+
+export type CapabilityProfileStatus = 'planned' | 'ready' | 'paused'
+export type SwarmCoordinationMode = 'manual' | 'round_robin' | 'lead_follower'
+export type SwarmPlanStatus = 'draft' | 'staged' | 'active' | 'paused' | 'archived'
+
+export interface DeveloperCapabilityPack {
+  id: string
+  name: string
+  language: string
+  summary: string
+  capabilities: string[]
+  status: CapabilityProfileStatus
+  agent_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface DeveloperPackFilters {
+  q?: string
+  language?: string
+  capability?: string
+  status?: CapabilityProfileStatus | ''
+}
+
+export type DeveloperProficiency = 'learning' | 'proficient' | 'expert'
+
+export interface DeveloperPackAgent {
+  pack_id: string
+  agent_id: string
+  agent_name: string
+  agent_role: string
+  agent_status: AgentProfileStatus
+  proficiency: DeveloperProficiency
+  created_at: string
+}
+
+export interface DeveloperPackAgentWriteInput {
+  agent_id: string
+  proficiency: DeveloperProficiency
+}
+
+export interface DeveloperAgentMatch {
+  agent_id: string
+  agent_name: string
+  agent_role: string
+  agent_status: AgentProfileStatus
+  source: 'pack' | 'profile'
+  pack_id: string | null
+  pack_name: string | null
+  proficiency: DeveloperProficiency | null
+}
+
+export interface DeveloperCapabilityMatch {
+  capability: string | null
+  language: string | null
+  packs: DeveloperCapabilityPack[]
+  agents: DeveloperAgentMatch[]
+  execution: 'not_started'
+}
+
+export interface DeveloperCapabilityPackWriteInput {
+  name: string
+  language: string
+  summary: string
+  capabilities: string[]
+  status: CapabilityProfileStatus
+}
+
+export interface SwarmPlan {
+  id: string
+  name: string
+  objective: string
+  coordination_mode: SwarmCoordinationMode
+  status: SwarmPlanStatus
+  member_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface SwarmPlanWriteInput {
+  name: string
+  objective: string
+  coordination_mode: SwarmCoordinationMode
+  status: SwarmPlanStatus
+}
+
+export interface SwarmMember {
+  id: string
+  swarm_id: string
+  agent_id: string
+  agent_name: string
+  agent_role: string
+  member_role: string
+  created_at: string
+}
+
+export interface SwarmMemberWriteInput {
+  agent_id: string
+  member_role: string
+}
+
+export interface AssistantProfile {
+  id: string
+  name: string
+  focus: string
+  summary: string
+  capabilities: string[]
+  preferred_model: string | null
+  status: CapabilityProfileStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface AssistantProfileWriteInput {
+  name: string
+  focus: string
+  summary: string
+  capabilities: string[]
+  preferred_model: string | null
+  status: CapabilityProfileStatus
+}

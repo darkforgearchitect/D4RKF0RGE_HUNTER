@@ -25,6 +25,10 @@ override this address.
 The Reporting Center supports saved report drafts with Markdown content and
 draft, in-review, approved, and archived statuses. The Knowledge Library stores
 searchable notes with categories and tags. The Knowledge Graph Explorer maps
-directed, labeled relationships between library entries. Other command-center
-modules remain roadmap items. The Agent Registry catalogs responsibilities and
-capabilities; it does not execute agents or report runtime activity.
+directed, labeled relationships between library entries. The Capability Registry
+catalogs developer packs, swarm orchestration plans with membership, and
+assistant profiles; it does not execute packs, swarms, or assistants. Its
+Developer tab filters packs, links agent profiles to packs with a proficiency,
+and looks up which packs and agents cover a capability or language. The Agent
+Registry catalogs responsibilities and capabilities; it does not execute agents
+or report runtime activity. Other command-center modules remain roadmap items.
