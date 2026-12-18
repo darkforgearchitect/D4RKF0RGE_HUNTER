@@ -378,6 +378,8 @@ Capabilities:
 - Swarm plan objectives and coordination modes
 - Swarm membership assignment from the agent registry
 - Assistant focus areas, models, and capability lists
+- Seeded Elite Development Team: lead/follower swarm, five development agents,
+  language-pack links, and a development assistant profile (registry only)
 
 ---
 
