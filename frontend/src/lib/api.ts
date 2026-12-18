@@ -42,6 +42,7 @@ import type {
   TreasuryEntryInput,
   TreasuryOverview,
   WorkflowOverview,
+  WorkflowAssigneeSuggestion,
   WorkflowTask,
   WorkflowWriteInput,
 } from '../types'
@@ -226,6 +227,19 @@ export const api = {
   },
   workflows(signal?: AbortSignal) {
     return get<WorkflowOverview>('/api/workflows', signal)
+  },
+  suggestedWorkflowAssignees(
+    criteria: { pack_id?: string; blueprint_id?: string } = {},
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams()
+    if (criteria.pack_id?.trim()) params.set('pack_id', criteria.pack_id.trim())
+    if (criteria.blueprint_id?.trim()) params.set('blueprint_id', criteria.blueprint_id.trim())
+    const query = params.toString()
+    return get<WorkflowAssigneeSuggestion[]>(
+      `/api/workflows/suggested-assignees${query ? `?${query}` : ''}`,
+      signal,
+    )
   },
   createWorkflow(input: WorkflowWriteInput) {
     return request<WorkflowTask>('/api/workflows', {

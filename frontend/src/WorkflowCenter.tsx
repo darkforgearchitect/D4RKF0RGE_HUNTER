@@ -14,6 +14,9 @@ import {
 import { api } from './lib/api'
 import type {
   Agent,
+  DeveloperCapabilityPack,
+  DevelopmentBlueprint,
+  WorkflowAssigneeSuggestion,
   WorkflowOverview,
   WorkflowPriority,
   WorkflowTask,
@@ -27,6 +30,8 @@ interface WorkflowForm {
   status: WorkflowTaskStatus
   priority: WorkflowPriority
   assigned_agent_id: string
+  pack_id: string
+  blueprint_id: string
   due_date: string
 }
 
@@ -38,6 +43,8 @@ const EMPTY_FORM: WorkflowForm = {
   status: 'queued',
   priority: 'normal',
   assigned_agent_id: '',
+  pack_id: '',
+  blueprint_id: '',
   due_date: '',
 }
 
@@ -74,6 +81,8 @@ function formFromTask(task: WorkflowTask): WorkflowForm {
     status: task.status,
     priority: task.priority,
     assigned_agent_id: task.assigned_agent_id ?? '',
+    pack_id: task.pack_id ?? '',
+    blueprint_id: task.blueprint_id ?? '',
     due_date: task.due_date ?? '',
   }
 }
@@ -85,6 +94,8 @@ function inputFromForm(form: WorkflowForm): WorkflowWriteInput {
     status: form.status,
     priority: form.priority,
     assigned_agent_id: form.assigned_agent_id || null,
+    pack_id: form.pack_id || null,
+    blueprint_id: form.blueprint_id || null,
     due_date: form.due_date || null,
   }
 }
@@ -102,6 +113,8 @@ function formHasChanges(form: WorkflowForm, baseline: WorkflowForm) {
     form.status !== baseline.status ||
     form.priority !== baseline.priority ||
     form.assigned_agent_id !== baseline.assigned_agent_id ||
+    form.pack_id !== baseline.pack_id ||
+    form.blueprint_id !== baseline.blueprint_id ||
     form.due_date !== baseline.due_date
   )
 }
@@ -109,6 +122,9 @@ function formHasChanges(form: WorkflowForm, baseline: WorkflowForm) {
 export function WorkflowCenter() {
   const [overview, setOverview] = useState<WorkflowOverview | null>(null)
   const [agents, setAgents] = useState<Agent[]>([])
+  const [packs, setPacks] = useState<DeveloperCapabilityPack[]>([])
+  const [blueprints, setBlueprints] = useState<DevelopmentBlueprint[]>([])
+  const [suggestions, setSuggestions] = useState<WorkflowAssigneeSuggestion[]>([])
   const [form, setForm] = useState(EMPTY_FORM)
   const [baseline, setBaseline] = useState(EMPTY_FORM)
   const [selectedTask, setSelectedTask] = useState<WorkflowTask | null>(null)
@@ -129,9 +145,11 @@ export function WorkflowCenter() {
     async function loadWorkflows() {
       setLoading(true)
       setLoadError(null)
-      const [workflowResult, agentResult] = await Promise.allSettled([
+      const [workflowResult, agentResult, packResult, blueprintResult] = await Promise.allSettled([
         api.workflows(controller.signal),
         api.agents(controller.signal),
+        api.developerCapabilities({}, controller.signal),
+        api.developmentBlueprints({}, controller.signal),
       ])
       if (!active) return
 
@@ -147,6 +165,9 @@ export function WorkflowCenter() {
       } else if (!controller.signal.aborted) {
         setAgentsError(messageFrom(agentResult.reason))
       }
+
+      if (packResult.status === 'fulfilled') setPacks(packResult.value)
+      if (blueprintResult.status === 'fulfilled') setBlueprints(blueprintResult.value)
       setLoading(false)
     }
 
@@ -157,10 +178,46 @@ export function WorkflowCenter() {
     }
   }, [reloadKey])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await api.suggestedWorkflowAssignees(
+          {
+            pack_id: form.pack_id || undefined,
+            blueprint_id: form.blueprint_id || undefined,
+          },
+          controller.signal,
+        )
+        if (active) setSuggestions(result)
+      } catch {
+        if (active && !controller.signal.aborted) setSuggestions([])
+      }
+    }, 200)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [form.pack_id, form.blueprint_id])
+
   const isDirty = formHasChanges(form, baseline)
   const visibleTasks = (overview?.tasks ?? []).filter(
     (task) => filter === 'all' || task.status === filter,
   )
+  const assigneeOptions =
+    suggestions.length > 0
+      ? suggestions
+      : agents.map((agent) => ({
+          agent_id: agent.id,
+          agent_name: agent.name,
+          agent_role: agent.role,
+          agent_status: agent.status,
+          source: 'registry' as const,
+          proficiency: null,
+          elite_member: false,
+        }))
 
   function confirmDiscard() {
     return !isDirty || window.confirm('Discard your unsaved workflow changes?')
@@ -388,15 +445,46 @@ export function WorkflowCenter() {
                 </select>
               </label>
               <label>
+                <span>Developer pack <small>Optional</small></span>
+                <select
+                  value={form.pack_id}
+                  onChange={(event) => updateForm('pack_id', event.target.value)}
+                >
+                  <option value="">None</option>
+                  {packs.map((pack) => (
+                    <option key={pack.id} value={pack.id}>
+                      {pack.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Blueprint <small>Optional</small></span>
+                <select
+                  value={form.blueprint_id}
+                  onChange={(event) => updateForm('blueprint_id', event.target.value)}
+                >
+                  <option value="">None</option>
+                  {blueprints.map((blueprint) => (
+                    <option key={blueprint.id} value={blueprint.id}>
+                      {blueprint.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
                 <span>Assigned agent</span>
                 <select
                   value={form.assigned_agent_id}
                   onChange={(event) => updateForm('assigned_agent_id', event.target.value)}
                 >
                   <option value="">Unassigned</option>
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.name} ({agent.status})
+                  {assigneeOptions.map((agent) => (
+                    <option key={agent.agent_id} value={agent.agent_id}>
+                      {agent.agent_name}
+                      {agent.elite_member ? ' · elite' : ''}
+                      {agent.proficiency ? ` · ${agent.proficiency}` : ''}
+                      {` (${agent.agent_status})`}
                     </option>
                   ))}
                 </select>
@@ -428,6 +516,12 @@ export function WorkflowCenter() {
             {agents.length === 0 && !agentsError && (
               <p className="workflow-field-help">
                 Add agent profiles in Agent Registry to assign an owner.
+              </p>
+            )}
+            {(form.pack_id || form.blueprint_id) && suggestions.some((item) => item.elite_member) && (
+              <p className="workflow-field-help">
+                Elite Development Team members linked to the selected pack are listed first.
+                Suggestions are recommendations only.
               </p>
             )}
             {formError && <p className="workflow-feedback workflow-error" role="alert">{formError}</p>}
@@ -508,6 +602,8 @@ export function WorkflowCenter() {
                         {task.assigned_agent_name
                           ? `Assigned to ${task.assigned_agent_name}`
                           : 'Unassigned'}
+                        {task.pack_name ? ` · ${task.pack_name}` : ''}
+                        {task.blueprint_name ? ` · ${task.blueprint_name}` : ''}
                       </div>
                     </div>
                     <div className="workflow-task-actions">

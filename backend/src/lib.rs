@@ -91,6 +91,10 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/api/workflows", get(list_workflows).post(create_workflow))
         .route(
+            "/api/workflows/suggested-assignees",
+            get(suggest_workflow_assignees),
+        )
+        .route(
             "/api/workflows/{id}",
             get(get_workflow)
                 .put(update_workflow)
@@ -508,9 +512,39 @@ struct WorkflowTask {
     priority: String,
     assigned_agent_id: Option<Uuid>,
     assigned_agent_name: Option<String>,
+    pack_id: Option<Uuid>,
+    pack_name: Option<String>,
+    blueprint_id: Option<Uuid>,
+    blueprint_name: Option<String>,
     due_date: Option<NaiveDate>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+}
+
+const WORKFLOW_TASK_COLUMNS: &str = r#"
+    task.id, task.title, task.description, task.status, task.priority,
+    task.assigned_agent_id, agent.name AS assigned_agent_name,
+    task.pack_id, pack.name AS pack_name,
+    task.blueprint_id, blueprint.name AS blueprint_name,
+    task.due_date, task.created_at, task.updated_at
+"#;
+
+const WORKFLOW_TASK_FROM: &str = r#"
+    FROM workflow_tasks AS task
+    LEFT JOIN agents AS agent ON agent.id = task.assigned_agent_id
+    LEFT JOIN developer_capability_packs AS pack ON pack.id = task.pack_id
+    LEFT JOIN development_blueprints AS blueprint ON blueprint.id = task.blueprint_id
+"#;
+
+#[derive(Clone, Debug, FromRow, Serialize)]
+struct WorkflowAssigneeSuggestion {
+    agent_id: Uuid,
+    agent_name: String,
+    agent_role: String,
+    agent_status: String,
+    source: String,
+    proficiency: Option<String>,
+    elite_member: bool,
 }
 
 #[derive(Debug, FromRow, Serialize)]
@@ -535,6 +569,8 @@ struct WorkflowInput {
     status: Option<String>,
     priority: Option<String>,
     assigned_agent_id: Option<Uuid>,
+    pack_id: Option<Uuid>,
+    blueprint_id: Option<Uuid>,
     due_date: Option<NaiveDate>,
 }
 
@@ -575,19 +611,41 @@ impl WorkflowInput {
             status: Some(status.to_owned()),
             priority: Some(priority.to_owned()),
             assigned_agent_id: self.assigned_agent_id,
+            pack_id: self.pack_id,
+            blueprint_id: self.blueprint_id,
             due_date: self.due_date,
         })
     }
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct WorkflowAssigneeQuery {
+    pack_id: Option<Uuid>,
+    blueprint_id: Option<Uuid>,
+    limit: Option<i64>,
+}
+
+impl WorkflowAssigneeQuery {
+    fn validate(self) -> Result<Self, ApiError> {
+        let limit = self.limit.unwrap_or(50);
+        if !(1..=100).contains(&limit) {
+            return Err(ApiError::BadRequest(
+                "limit must be between 1 and 100".to_owned(),
+            ));
+        }
+        Ok(Self {
+            pack_id: self.pack_id,
+            blueprint_id: self.blueprint_id,
+            limit: Some(limit),
+        })
+    }
+}
+
 async fn list_workflows(State(state): State<AppState>) -> Result<Json<WorkflowOverview>, ApiError> {
-    let tasks = sqlx::query_as::<_, WorkflowTask>(
+    let tasks = sqlx::query_as::<_, WorkflowTask>(&format!(
         r#"
-        SELECT task.id, task.title, task.description, task.status, task.priority,
-               task.assigned_agent_id, agent.name AS assigned_agent_name, task.due_date,
-               task.created_at, task.updated_at
-        FROM workflow_tasks AS task
-        LEFT JOIN agents AS agent ON agent.id = task.assigned_agent_id
+        SELECT {WORKFLOW_TASK_COLUMNS}
+        {WORKFLOW_TASK_FROM}
         ORDER BY
             CASE task.status
                 WHEN 'queued' THEN 0
@@ -604,8 +662,8 @@ async fn list_workflows(State(state): State<AppState>) -> Result<Json<WorkflowOv
             task.due_date ASC NULLS LAST,
             task.updated_at DESC,
             task.id
-        "#,
-    )
+        "#
+    ))
     .fetch_all(&state.pool)
     .await?;
     let counts = sqlx::query_as::<_, WorkflowCounts>(
@@ -623,16 +681,13 @@ async fn list_workflows(State(state): State<AppState>) -> Result<Json<WorkflowOv
 }
 
 async fn workflow_by_id(pool: &PgPool, id: Uuid) -> Result<WorkflowTask, ApiError> {
-    sqlx::query_as::<_, WorkflowTask>(
+    sqlx::query_as::<_, WorkflowTask>(&format!(
         r#"
-        SELECT task.id, task.title, task.description, task.status, task.priority,
-               task.assigned_agent_id, agent.name AS assigned_agent_name, task.due_date,
-               task.created_at, task.updated_at
-        FROM workflow_tasks AS task
-        LEFT JOIN agents AS agent ON agent.id = task.assigned_agent_id
+        SELECT {WORKFLOW_TASK_COLUMNS}
+        {WORKFLOW_TASK_FROM}
         WHERE task.id = $1
-        "#,
-    )
+        "#
+    ))
     .bind(id)
     .fetch_optional(pool)
     .await?
@@ -657,18 +712,136 @@ async fn validate_workflow_agent(
     Ok(())
 }
 
+pub(crate) async fn validate_workflow_handoffs(
+    pool: &PgPool,
+    pack_id: Option<Uuid>,
+    blueprint_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    if let Some(pack_id) = pack_id {
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM developer_capability_packs WHERE id = $1)",
+        )
+        .bind(pack_id)
+        .fetch_one(pool)
+        .await?;
+        if !exists {
+            return Err(ApiError::NotFound("developer capability pack"));
+        }
+    }
+    if let Some(blueprint_id) = blueprint_id {
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM development_blueprints WHERE id = $1)",
+        )
+        .bind(blueprint_id)
+        .fetch_one(pool)
+        .await?;
+        if !exists {
+            return Err(ApiError::NotFound("development blueprint"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn load_workflow_assignee_suggestions(
+    pool: &PgPool,
+    query: WorkflowAssigneeQuery,
+) -> Result<Vec<WorkflowAssigneeSuggestion>, ApiError> {
+    let query = query.validate()?;
+    let pack_id = if let Some(blueprint_id) = query.blueprint_id {
+        if query.pack_id.is_none() {
+            sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT pack_id FROM development_blueprints WHERE id = $1",
+            )
+            .bind(blueprint_id)
+            .fetch_optional(pool)
+            .await?
+            .flatten()
+        } else {
+            query.pack_id
+        }
+    } else {
+        query.pack_id
+    };
+    validate_workflow_handoffs(pool, pack_id, query.blueprint_id).await?;
+
+    Ok(sqlx::query_as::<_, WorkflowAssigneeSuggestion>(
+        r#"
+        SELECT agent.id AS agent_id, agent.name AS agent_name, agent.role AS agent_role,
+               agent.status AS agent_status,
+               CASE
+                   WHEN link.pack_id IS NOT NULL THEN 'pack'
+                   ELSE 'registry'
+               END AS source,
+               link.proficiency,
+               EXISTS (
+                   SELECT 1
+                   FROM swarm_members AS member
+                   JOIN swarm_plans AS swarm ON swarm.id = member.swarm_id
+                   WHERE member.agent_id = agent.id
+                     AND swarm.name = 'Elite Development Team'
+               ) AS elite_member
+        FROM agents AS agent
+        LEFT JOIN developer_pack_agents AS link
+            ON link.agent_id = agent.id AND link.pack_id = $1
+        ORDER BY
+            CASE
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM swarm_members AS member
+                    JOIN swarm_plans AS swarm ON swarm.id = member.swarm_id
+                    WHERE member.agent_id = agent.id
+                      AND swarm.name = 'Elite Development Team'
+                ) AND link.pack_id IS NOT NULL THEN 0
+                WHEN link.pack_id IS NOT NULL THEN 1
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM swarm_members AS member
+                    JOIN swarm_plans AS swarm ON swarm.id = member.swarm_id
+                    WHERE member.agent_id = agent.id
+                      AND swarm.name = 'Elite Development Team'
+                ) THEN 2
+                ELSE 3
+            END,
+            CASE link.proficiency
+                WHEN 'expert' THEN 0
+                WHEN 'proficient' THEN 1
+                WHEN 'learning' THEN 2
+                ELSE 3
+            END,
+            CASE agent.status WHEN 'ready' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,
+            lower(agent.name),
+            agent.id
+        LIMIT $2
+        "#,
+    )
+    .bind(pack_id)
+    .bind(query.limit.unwrap_or(50))
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn suggest_workflow_assignees(
+    State(state): State<AppState>,
+    Query(query): Query<WorkflowAssigneeQuery>,
+) -> Result<Json<Vec<WorkflowAssigneeSuggestion>>, ApiError> {
+    Ok(Json(
+        load_workflow_assignee_suggestions(&state.pool, query).await?,
+    ))
+}
+
 async fn create_workflow(
     State(state): State<AppState>,
     Json(input): Json<WorkflowInput>,
 ) -> Result<(StatusCode, Json<WorkflowTask>), ApiError> {
     let input = input.validate()?;
     validate_workflow_agent(&state.pool, input.assigned_agent_id).await?;
+    validate_workflow_handoffs(&state.pool, input.pack_id, input.blueprint_id).await?;
     let id = Uuid::new_v4();
     sqlx::query(
         r#"
         INSERT INTO workflow_tasks
-            (id, title, description, status, priority, assigned_agent_id, due_date)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+            (id, title, description, status, priority, assigned_agent_id, pack_id, blueprint_id, due_date)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         "#,
     )
     .bind(id)
@@ -677,6 +850,8 @@ async fn create_workflow(
     .bind(input.status.as_deref().unwrap_or("queued"))
     .bind(input.priority.as_deref().unwrap_or("normal"))
     .bind(input.assigned_agent_id)
+    .bind(input.pack_id)
+    .bind(input.blueprint_id)
     .bind(input.due_date)
     .execute(&state.pool)
     .await?;
@@ -700,11 +875,13 @@ async fn update_workflow(
 ) -> Result<Json<WorkflowTask>, ApiError> {
     let input = input.validate()?;
     validate_workflow_agent(&state.pool, input.assigned_agent_id).await?;
+    validate_workflow_handoffs(&state.pool, input.pack_id, input.blueprint_id).await?;
     let result = sqlx::query(
         r#"
         UPDATE workflow_tasks
         SET title = $2, description = $3, status = $4, priority = $5,
-            assigned_agent_id = $6, due_date = $7, updated_at = NOW()
+            assigned_agent_id = $6, pack_id = $7, blueprint_id = $8, due_date = $9,
+            updated_at = NOW()
         WHERE id = $1
         "#,
     )
@@ -714,6 +891,8 @@ async fn update_workflow(
     .bind(input.status.as_deref().unwrap_or("queued"))
     .bind(input.priority.as_deref().unwrap_or("normal"))
     .bind(input.assigned_agent_id)
+    .bind(input.pack_id)
+    .bind(input.blueprint_id)
     .bind(input.due_date)
     .execute(&state.pool)
     .await?;
@@ -2260,6 +2439,7 @@ mod tests {
             "create_knowledge_relation",
             "list_workflow_tasks",
             "update_workflow_task",
+            "suggest_workflow_assignees",
             "list_report_drafts",
             "update_report_draft",
             "list_agent_profiles",
@@ -2433,6 +2613,8 @@ mod tests {
                     status: status.map(str::to_owned),
                     priority: priority.map(str::to_owned),
                     assigned_agent_id: None,
+                    pack_id: None,
+                    blueprint_id: None,
                     due_date: NaiveDate::from_ymd_opt(2026, 12, 10),
                 }
             };
