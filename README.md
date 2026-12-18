@@ -793,9 +793,12 @@ All Rights Reserved.
 
 # Project Status
 
-**Status:** Architecture & Design Complete
+**Status:** Foundation in progress — command-center registries, programs,
+knowledge, workflows, blueprints, development operations, and orchestrator
+status catalog are live as bookkeeping surfaces (no agent/tool execution yet).
 
-**Next Milestone:** Repository Initialization & Foundation Development
+**Next Milestone:** Orchestrator wiring beyond registry, auth, and deeper
+telemetry — still preserving the registry-only boundary until explicitly enabled.
 
 **Prepared For:** Christopher Adkins
 

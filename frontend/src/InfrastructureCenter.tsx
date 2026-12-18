@@ -1,7 +1,21 @@
 import { useEffect, useState } from 'react'
-import { Activity, LoaderCircle, RefreshCw } from 'lucide-react'
+import { Activity, LoaderCircle, RefreshCw, Save } from 'lucide-react'
 import { api } from './lib/api'
-import type { Metrics, ServiceHealth } from './types'
+import type {
+  Metrics,
+  OrchestratorComponent,
+  OrchestratorComponentStatus,
+  OrchestratorOverview,
+  ServiceHealth,
+} from './types'
+
+const ORCHESTRATOR_STATUSES: Array<{ value: OrchestratorComponentStatus; label: string }> = [
+  { value: 'planned', label: 'Planned' },
+  { value: 'staged', label: 'Staged' },
+  { value: 'not_configured', label: 'Not configured' },
+  { value: 'ready', label: 'Ready' },
+  { value: 'paused', label: 'Paused' },
+]
 
 const SAMPLE_INTERVAL_MS = 10_000
 const MAX_SAMPLES = 60
@@ -95,11 +109,38 @@ function ServiceRow({ label, health }: { label: string; health: ServiceHealth })
 
 export function InfrastructureCenter() {
   const [metrics, setMetrics] = useState<Metrics | null>(null)
+  const [orchestrator, setOrchestrator] = useState<OrchestratorOverview | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, OrchestratorComponent>>({})
   const [samples, setSamples] = useState<MetricSample[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [orchestratorError, setOrchestratorError] = useState<string | null>(null)
+  const [savingId, setSavingId] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState<number | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    api
+      .orchestrator(controller.signal)
+      .then((overview) => {
+        if (!active) return
+        setOrchestrator(overview)
+        setDrafts(
+          Object.fromEntries(overview.components.map((component) => [component.id, component])),
+        )
+        setOrchestratorError(null)
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setOrchestratorError(messageFrom(reason))
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [reloadKey])
 
   useEffect(() => {
     let active = true
@@ -318,6 +359,132 @@ export function InfrastructureCenter() {
               <ServiceRow label="Event bus" health={metrics.services.event_bus} />
               <ServiceRow label="Agent runtime" health={metrics.services.agent_runtime} />
               <ServiceRow label="Model runtime" health={metrics.services.model_runtime} />
+            </ul>
+          </div>
+
+          <div className="infra-services orchestrator-registry">
+            <div className="infra-services-heading">
+              <h3>Orchestrator registry</h3>
+              <span>Catalog only · execution not started</span>
+            </div>
+            {orchestratorError && (
+              <p className="workflow-field-help">{orchestratorError}</p>
+            )}
+            {orchestrator && (
+              <p className="workflow-field-help">
+                {orchestrator.summary.component_count} components ·{' '}
+                {orchestrator.summary.planned} planned · {orchestrator.summary.staged} staged ·{' '}
+                {orchestrator.summary.not_configured} not configured
+              </p>
+            )}
+            <ul className="orchestrator-list">
+              {Object.values(drafts).map((component) => {
+                const baseline = orchestrator?.components.find((item) => item.id === component.id)
+                const dirty =
+                  baseline !== undefined &&
+                  (baseline.status !== component.status ||
+                    baseline.summary !== component.summary ||
+                    baseline.detail !== component.detail)
+                return (
+                  <li className="infra-service-row orchestrator-row" key={component.id}>
+                    <div>
+                      <strong>{component.name}</strong>
+                      <span className="orchestrator-kind">{component.kind.replaceAll('_', ' ')}</span>
+                      <label>
+                        <span>Status</span>
+                        <select
+                          value={component.status}
+                          onChange={(event) =>
+                            setDrafts((current) => ({
+                              ...current,
+                              [component.id]: {
+                                ...component,
+                                status: event.target.value as OrchestratorComponentStatus,
+                              },
+                            }))
+                          }
+                        >
+                          {ORCHESTRATOR_STATUSES.map((status) => (
+                            <option key={status.value} value={status.value}>
+                              {status.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        <span>Summary</span>
+                        <input
+                          value={component.summary}
+                          onChange={(event) =>
+                            setDrafts((current) => ({
+                              ...current,
+                              [component.id]: {
+                                ...component,
+                                summary: event.target.value,
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        <span>Detail</span>
+                        <textarea
+                          rows={2}
+                          value={component.detail}
+                          onChange={(event) =>
+                            setDrafts((current) => ({
+                              ...current,
+                              [component.id]: {
+                                ...component,
+                                detail: event.target.value,
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <button
+                      className="add-program-button"
+                      type="button"
+                      disabled={!dirty || savingId === component.id}
+                      onClick={async () => {
+                        setSavingId(component.id)
+                        try {
+                          const saved = await api.updateOrchestratorComponent(component.id, {
+                            status: component.status,
+                            summary: component.summary,
+                            detail: component.detail,
+                          })
+                          setDrafts((current) => ({ ...current, [saved.id]: saved }))
+                          setOrchestrator((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  components: current.components.map((item) =>
+                                    item.id === saved.id ? saved : item,
+                                  ),
+                                }
+                              : current,
+                          )
+                          setOrchestratorError(null)
+                          setReloadKey((value) => value + 1)
+                        } catch (reason) {
+                          setOrchestratorError(messageFrom(reason))
+                        } finally {
+                          setSavingId(null)
+                        }
+                      }}
+                    >
+                      {savingId === component.id ? (
+                        <LoaderCircle size={14} className="spin" />
+                      ) : (
+                        <Save size={14} />
+                      )}
+                      Save
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           </div>
         </>

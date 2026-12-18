@@ -39,11 +39,15 @@ use super::{
         DeveloperMatchQuery, DeveloperPackAgentInput, DeveloperPackFilters,
     },
     development_ops::load_development_operations,
-    load_workflow_assignee_suggestions, validate_agent_experience_references,
-    validate_workflow_agent, validate_workflow_handoffs, Agent, AgentExperience,
-    AgentExperienceInput, AgentLoungeEvent, ApiError, AppState, KnowledgeItem, KnowledgeRelation,
-    KnowledgeRelationInput, Program, ProgramFilters, Report, ReportInput, WorkflowAssigneeQuery,
-    WorkflowInput, WorkflowTask,
+    load_workflow_assignee_suggestions,
+    orchestrator::{
+        load_orchestrator_overview, orchestrator_component_by_id, save_orchestrator_component,
+        OrchestratorComponentUpdate,
+    },
+    validate_agent_experience_references, validate_workflow_agent, validate_workflow_handoffs,
+    Agent, AgentExperience, AgentExperienceInput, AgentLoungeEvent, ApiError, AppState,
+    KnowledgeItem, KnowledgeRelation, KnowledgeRelationInput, Program, ProgramFilters, Report,
+    ReportInput, WorkflowAssigneeQuery, WorkflowInput, WorkflowTask,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -241,6 +245,16 @@ struct SearchDevelopmentBlueprintsParams {
     pack_id: Option<String>,
     #[serde(default)]
     limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct UpdateOrchestratorComponentParams {
+    id: String,
+    status: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    detail: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1502,12 +1516,49 @@ impl D4rkforgeMcp {
         .ok_or_else(|| api_error(ApiError::NotFound("report")))?;
         json_result(&report)
     }
+
+    #[tool(
+        name = "list_orchestrator_components",
+        description = "List orchestrator registry components (task scheduler, workflow engine, event bus) with status summary. Catalog only; nothing is scheduled or executed."
+    )]
+    async fn list_orchestrator_components(&self) -> Result<CallToolResult, ErrorData> {
+        let overview = load_orchestrator_overview(&self.state.pool)
+            .await
+            .map_err(api_error)?;
+        json_result(&overview)
+    }
+
+    #[tool(
+        name = "update_orchestrator_component",
+        description = "Update an orchestrator component status, summary, or detail. Registry bookkeeping only; does not start schedulers, engines, or buses."
+    )]
+    async fn update_orchestrator_component(
+        &self,
+        Parameters(params): Parameters<UpdateOrchestratorComponentParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id = require_uuid(&params.id, "id")?;
+        let _ = orchestrator_component_by_id(&self.state.pool, id)
+            .await
+            .map_err(api_error)?;
+        let component = save_orchestrator_component(
+            &self.state.pool,
+            id,
+            OrchestratorComponentUpdate {
+                status: params.status,
+                summary: params.summary,
+                detail: params.detail,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&component)
+    }
 }
 
 #[tool_handler(
     name = "d4rkf0rge-research",
     version = "0.1.0",
-    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development operations overview, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, workflows, and report drafts. Blueprints, swarm plans, and workflow records are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
+    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development operations overview, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, workflows, report drafts, and orchestrator component status. Blueprints, swarm plans, workflow records, and orchestrator rows are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
 )]
 impl ServerHandler for D4rkforgeMcp {}
 

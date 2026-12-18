@@ -24,6 +24,9 @@ import type {
   KnowledgeRelationFilters,
   KnowledgeRelationWriteInput,
   Metrics,
+  OrchestratorComponent,
+  OrchestratorComponentWriteInput,
+  OrchestratorOverview,
   Platform,
   Program,
   ProgramFilters,
@@ -426,6 +429,16 @@ export const api = {
   },
   developmentOperations(signal?: AbortSignal) {
     return get<DevelopmentOperationsOverview>('/api/development-operations', signal)
+  },
+  orchestrator(signal?: AbortSignal) {
+    return get<OrchestratorOverview>('/api/orchestrator', signal)
+  },
+  updateOrchestratorComponent(id: string, input: OrchestratorComponentWriteInput) {
+    return request<OrchestratorComponent>(`/api/orchestrator/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
   },
   developmentBlueprints(filters: DevelopmentBlueprintFilters = {}, signal?: AbortSignal) {
     const params = new URLSearchParams()

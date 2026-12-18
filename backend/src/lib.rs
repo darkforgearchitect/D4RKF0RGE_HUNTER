@@ -23,6 +23,7 @@ mod capabilities;
 mod developer;
 mod development_ops;
 mod mcp;
+mod orchestrator;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -64,6 +65,7 @@ pub fn app(state: AppState) -> Router {
         .merge(capabilities::router())
         .merge(developer::router())
         .merge(development_ops::router())
+        .merge(orchestrator::router())
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
@@ -191,8 +193,15 @@ struct TelemetryServices {
 
 #[derive(Serialize)]
 struct ServiceHealth {
-    status: &'static str,
-    detail: &'static str,
+    status: String,
+    detail: String,
+}
+
+fn service_health(status: &str, detail: &str) -> ServiceHealth {
+    ServiceHealth {
+        status: status.to_owned(),
+        detail: detail.to_owned(),
+    }
 }
 
 async fn metrics(State(state): State<AppState>) -> Json<MetricsResponse> {
@@ -225,25 +234,32 @@ async fn metrics(State(state): State<AppState>) -> Json<MetricsResponse> {
     )
     .await
     {
-        Ok(Ok(_)) => ServiceHealth {
-            status: "available",
-            detail: "Database connection is healthy.",
-        },
+        Ok(Ok(_)) => service_health("available", "Database connection is healthy."),
         Ok(Err(error)) => {
             tracing::warn!(%error, "database telemetry check failed");
-            ServiceHealth {
-                status: "unavailable",
-                detail: "Database connection is unavailable.",
-            }
+            service_health("unavailable", "Database connection is unavailable.")
         }
         Err(error) => {
             tracing::warn!(%error, "database telemetry check timed out");
-            ServiceHealth {
-                status: "unavailable",
-                detail: "Database health check timed out.",
-            }
+            service_health("unavailable", "Database health check timed out.")
         }
     };
+
+    let event_bus =
+        match orchestrator::orchestrator_component_by_kind(&state.pool, "event_bus").await {
+            Ok(Some(component)) => service_health(
+                "not_configured",
+                &format!(
+                    "Orchestrator registry: {} — {}",
+                    component.status, component.detail
+                ),
+            ),
+            Ok(None) => service_health("not_configured", "Event bus metrics are not configured."),
+            Err(error) => {
+                tracing::warn!(?error, "orchestrator event_bus lookup failed");
+                service_health("not_configured", "Event bus metrics are not configured.")
+            }
+        };
 
     Json(MetricsResponse {
         uptime_seconds: state.started_at.elapsed().as_secs(),
@@ -260,18 +276,15 @@ async fn metrics(State(state): State<AppState>) -> Json<MetricsResponse> {
         },
         services: TelemetryServices {
             database,
-            event_bus: ServiceHealth {
-                status: "not_configured",
-                detail: "Event bus metrics are not configured.",
-            },
-            agent_runtime: ServiceHealth {
-                status: "not_configured",
-                detail: "Agent execution metrics are not configured.",
-            },
-            model_runtime: ServiceHealth {
-                status: "not_configured",
-                detail: "Model runtime metrics are not configured.",
-            },
+            event_bus,
+            agent_runtime: service_health(
+                "not_configured",
+                "Agent execution metrics are not configured.",
+            ),
+            model_runtime: service_health(
+                "not_configured",
+                "Model runtime metrics are not configured.",
+            ),
         },
     })
 }
@@ -2465,6 +2478,8 @@ mod tests {
             "add_swarm_member",
             "list_assistant_profiles",
             "create_assistant_profile",
+            "list_orchestrator_components",
+            "update_orchestrator_component",
         ] {
             assert!(
                 names.contains(&expected),
