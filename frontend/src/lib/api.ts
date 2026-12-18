@@ -7,8 +7,12 @@ import type {
   AgentStatus,
   AssistantProfile,
   AssistantProfileWriteInput,
+  DeveloperCapabilityMatch,
   DeveloperCapabilityPack,
   DeveloperCapabilityPackWriteInput,
+  DeveloperPackAgent,
+  DeveloperPackAgentWriteInput,
+  DeveloperPackFilters,
   KnowledgeItem,
   KnowledgeItemFilters,
   KnowledgeItemWriteInput,
@@ -257,8 +261,53 @@ export const api = {
       { method: 'POST' },
     )
   },
-  developerCapabilities(signal?: AbortSignal) {
-    return get<DeveloperCapabilityPack[]>('/api/developer-capabilities', signal)
+  developerCapabilities(filters: DeveloperPackFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value.trim() !== '') params.set(key, value.trim())
+    }
+    const query = params.toString()
+    return get<DeveloperCapabilityPack[]>(
+      `/api/developer-capabilities${query ? `?${query}` : ''}`,
+      signal,
+    )
+  },
+  developerPackAgents(packId: string, signal?: AbortSignal) {
+    return get<DeveloperPackAgent[]>(
+      `/api/developer-capabilities/${encodeURIComponent(packId)}/agents`,
+      signal,
+    )
+  },
+  linkDeveloperPackAgent(packId: string, input: DeveloperPackAgentWriteInput) {
+    return request<DeveloperPackAgent>(
+      `/api/developer-capabilities/${encodeURIComponent(packId)}/agents`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+    )
+  },
+  async unlinkDeveloperPackAgent(packId: string, agentId: string) {
+    const response = await fetch(
+      `/api/developer-capabilities/${encodeURIComponent(packId)}/agents/${encodeURIComponent(agentId)}`,
+      { method: 'DELETE' },
+    )
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  matchDeveloperCapabilities(
+    criteria: { capability?: string; language?: string },
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams()
+    if (criteria.capability?.trim()) params.set('capability', criteria.capability.trim())
+    if (criteria.language?.trim()) params.set('language', criteria.language.trim())
+    return get<DeveloperCapabilityMatch>(
+      `/api/developer-capabilities/match?${params.toString()}`,
+      signal,
+    )
   },
   createDeveloperCapability(input: DeveloperCapabilityPackWriteInput) {
     return request<DeveloperCapabilityPack>('/api/developer-capabilities', {

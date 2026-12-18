@@ -291,8 +291,52 @@ export interface DeveloperCapabilityPack {
   summary: string
   capabilities: string[]
   status: CapabilityProfileStatus
+  agent_count: number
   created_at: string
   updated_at: string
+}
+
+export interface DeveloperPackFilters {
+  q?: string
+  language?: string
+  capability?: string
+  status?: CapabilityProfileStatus | ''
+}
+
+export type DeveloperProficiency = 'learning' | 'proficient' | 'expert'
+
+export interface DeveloperPackAgent {
+  pack_id: string
+  agent_id: string
+  agent_name: string
+  agent_role: string
+  agent_status: AgentProfileStatus
+  proficiency: DeveloperProficiency
+  created_at: string
+}
+
+export interface DeveloperPackAgentWriteInput {
+  agent_id: string
+  proficiency: DeveloperProficiency
+}
+
+export interface DeveloperAgentMatch {
+  agent_id: string
+  agent_name: string
+  agent_role: string
+  agent_status: AgentProfileStatus
+  source: 'pack' | 'profile'
+  pack_id: string | null
+  pack_name: string | null
+  proficiency: DeveloperProficiency | null
+}
+
+export interface DeveloperCapabilityMatch {
+  capability: string | null
+  language: string | null
+  packs: DeveloperCapabilityPack[]
+  agents: DeveloperAgentMatch[]
+  execution: 'not_started'
 }
 
 export interface DeveloperCapabilityPackWriteInput {

@@ -11,14 +11,13 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
+import { DeveloperCapabilities } from './DeveloperCapabilities'
 import { api } from './lib/api'
 import type {
   Agent,
   AssistantProfile,
   AssistantProfileWriteInput,
   CapabilityProfileStatus,
-  DeveloperCapabilityPack,
-  DeveloperCapabilityPackWriteInput,
   SwarmCoordinationMode,
   SwarmMember,
   SwarmPlan,
@@ -27,14 +26,6 @@ import type {
 } from './types'
 
 type CapabilityTab = 'developer' | 'swarm' | 'assistant'
-
-interface PackForm {
-  name: string
-  language: string
-  summary: string
-  capabilities: string
-  status: CapabilityProfileStatus
-}
 
 interface SwarmForm {
   name: string
@@ -50,14 +41,6 @@ interface AssistantForm {
   capabilities: string
   preferred_model: string
   status: CapabilityProfileStatus
-}
-
-const EMPTY_PACK: PackForm = {
-  name: '',
-  language: '',
-  summary: '',
-  capabilities: '',
-  status: 'planned',
 }
 
 const EMPTY_SWARM: SwarmForm = {
@@ -107,26 +90,6 @@ function splitCapabilities(value: string) {
     .filter(Boolean)
 }
 
-function packFromRecord(pack: DeveloperCapabilityPack): PackForm {
-  return {
-    name: pack.name,
-    language: pack.language,
-    summary: pack.summary,
-    capabilities: pack.capabilities.join(', '),
-    status: pack.status,
-  }
-}
-
-function packInput(form: PackForm): DeveloperCapabilityPackWriteInput {
-  return {
-    name: form.name.trim(),
-    language: form.language.trim(),
-    summary: form.summary.trim(),
-    capabilities: splitCapabilities(form.capabilities),
-    status: form.status,
-  }
-}
-
 function swarmFromRecord(swarm: SwarmPlan): SwarmForm {
   return {
     name: swarm.name,
@@ -169,14 +132,12 @@ function assistantInput(form: AssistantForm): AssistantProfileWriteInput {
 
 export function CapabilitiesCenter() {
   const [tab, setTab] = useState<CapabilityTab>('developer')
-  const [packs, setPacks] = useState<DeveloperCapabilityPack[]>([])
+  const [packCount, setPackCount] = useState(0)
   const [swarms, setSwarms] = useState<SwarmPlan[]>([])
   const [assistants, setAssistants] = useState<AssistantProfile[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
-  const [selectedPack, setSelectedPack] = useState<DeveloperCapabilityPack | null>(null)
   const [selectedSwarm, setSelectedSwarm] = useState<SwarmPlan | null>(null)
   const [selectedAssistant, setSelectedAssistant] = useState<AssistantProfile | null>(null)
-  const [packForm, setPackForm] = useState(EMPTY_PACK)
   const [swarmForm, setSwarmForm] = useState(EMPTY_SWARM)
   const [assistantForm, setAssistantForm] = useState(EMPTY_ASSISTANT)
   const [members, setMembers] = useState<SwarmMember[]>([])
@@ -198,14 +159,12 @@ export function CapabilitiesCenter() {
       setLoading(true)
       setLoadError(null)
       try {
-        const [packResult, swarmResult, assistantResult, agentResult] = await Promise.all([
-          api.developerCapabilities(controller.signal),
+        const [swarmResult, assistantResult, agentResult] = await Promise.all([
           api.swarms(controller.signal),
           api.assistants(controller.signal),
           api.agents(controller.signal),
         ])
         if (!active) return
-        setPacks(packResult)
         setSwarms(swarmResult)
         setAssistants(assistantResult)
         setAgents(agentResult.agents)
@@ -247,20 +206,6 @@ export function CapabilitiesCenter() {
     setNotice(null)
   }
 
-  function startNewPack() {
-    setSelectedPack(null)
-    setPackForm(EMPTY_PACK)
-    setFormError(null)
-    setNotice(null)
-  }
-
-  function selectPack(pack: DeveloperCapabilityPack) {
-    setSelectedPack(pack)
-    setPackForm(packFromRecord(pack))
-    setFormError(null)
-    setNotice(null)
-  }
-
   function startNewSwarm() {
     setSelectedSwarm(null)
     setSwarmForm(EMPTY_SWARM)
@@ -293,53 +238,6 @@ export function CapabilitiesCenter() {
     setAssistantForm(assistantFromRecord(assistant))
     setFormError(null)
     setNotice(null)
-  }
-
-  async function savePack(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const input = packInput(packForm)
-    if (!input.name || !input.language) {
-      setFormError('A name and language are required.')
-      return
-    }
-    setSaving(true)
-    setFormError(null)
-    setNotice(null)
-    try {
-      const saved = selectedPack
-        ? await api.updateDeveloperCapability(selectedPack.id, input)
-        : await api.createDeveloperCapability(input)
-      setPacks((current) =>
-        [saved, ...current.filter((pack) => pack.id !== saved.id)].sort((left, right) =>
-          left.name.localeCompare(right.name),
-        ),
-      )
-      setSelectedPack(saved)
-      setPackForm(packFromRecord(saved))
-      setNotice(selectedPack ? 'Developer pack updated.' : 'Developer pack added.')
-    } catch (reason) {
-      setFormError(messageFrom(reason))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function deletePack() {
-    if (!selectedPack) return
-    if (!window.confirm(`Delete developer pack "${selectedPack.name}"?`)) return
-    setDeleting(true)
-    setFormError(null)
-    setNotice(null)
-    try {
-      await api.deleteDeveloperCapability(selectedPack.id)
-      setPacks((current) => current.filter((pack) => pack.id !== selectedPack.id))
-      startNewPack()
-      setNotice('Developer pack deleted.')
-    } catch (reason) {
-      setFormError(messageFrom(reason))
-    } finally {
-      setDeleting(false)
-    }
   }
 
   async function saveSwarm(event: FormEvent<HTMLFormElement>) {
@@ -536,7 +434,7 @@ export function CapabilitiesCenter() {
         >
           <Layers3 size={14} />
           Developer
-          <span>{packs.length}</span>
+          <span>{packCount}</span>
         </button>
         <button
           type="button"
@@ -577,164 +475,9 @@ export function CapabilitiesCenter() {
         </div>
       )}
 
-      {!loading && !loadError && tab === 'developer' && (
-        <div className="agent-workspace">
-          <aside className="agent-list" aria-label="Developer capability packs">
-            <div className="agent-list-heading">
-              <span>PACKS</span>
-              <button
-                className="add-program-button"
-                type="button"
-                onClick={startNewPack}
-                disabled={saving || deleting}
-              >
-                <Plus size={14} />
-                New pack
-              </button>
-            </div>
-            {packs.length === 0 && (
-              <div className="report-state">No developer packs yet.</div>
-            )}
-            {packs.map((pack) => (
-              <button
-                className={`agent-list-item ${selectedPack?.id === pack.id ? 'selected' : ''}`}
-                key={pack.id}
-                type="button"
-                onClick={() => selectPack(pack)}
-                disabled={saving || deleting}
-              >
-                <span className="agent-list-item-heading">
-                  <span>{pack.name}</span>
-                  <span className={`agent-status agent-status-${pack.status}`}>{pack.status}</span>
-                </span>
-                <span className="agent-list-item-meta">
-                  {pack.language}
-                  {pack.capabilities.length > 0 && ` · ${pack.capabilities.length} capabilities`}
-                </span>
-              </button>
-            ))}
-          </aside>
-
-          <div className="agent-editor">
-            <form onSubmit={savePack}>
-              <div className="agent-editor-heading">
-                <div>
-                  <span className="eyebrow">{selectedPack ? 'EDIT PACK' : 'NEW PACK'}</span>
-                  <h3>{packForm.name || 'Untitled pack'}</h3>
-                </div>
-              </div>
-              <div className="agent-field-grid">
-                <label className="agent-field">
-                  <span>PACK NAME</span>
-                  <input
-                    type="text"
-                    required
-                    maxLength={100}
-                    value={packForm.name}
-                    onChange={(event) =>
-                      setPackForm((current) => ({ ...current, name: event.target.value }))
-                    }
-                    disabled={saving || deleting}
-                  />
-                </label>
-                <label className="agent-field">
-                  <span>LANGUAGE</span>
-                  <input
-                    type="text"
-                    required
-                    maxLength={40}
-                    value={packForm.language}
-                    onChange={(event) =>
-                      setPackForm((current) => ({ ...current, language: event.target.value }))
-                    }
-                    placeholder="Rust, Python, TypeScript..."
-                    disabled={saving || deleting}
-                  />
-                </label>
-              </div>
-              <label className="agent-field">
-                <span>SUMMARY</span>
-                <textarea
-                  maxLength={4_000}
-                  value={packForm.summary}
-                  onChange={(event) =>
-                    setPackForm((current) => ({ ...current, summary: event.target.value }))
-                  }
-                  disabled={saving || deleting}
-                />
-              </label>
-              <div className="agent-field-grid agent-field-grid-secondary">
-                <label className="agent-field">
-                  <span>STATUS</span>
-                  <select
-                    value={packForm.status}
-                    onChange={(event) =>
-                      setPackForm((current) => ({
-                        ...current,
-                        status: event.target.value as CapabilityProfileStatus,
-                      }))
-                    }
-                    disabled={saving || deleting}
-                  >
-                    {PROFILE_STATUSES.map((status) => (
-                      <option key={status.value} value={status.value}>
-                        {status.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="agent-field">
-                  <span>CAPABILITIES</span>
-                  <input
-                    type="text"
-                    maxLength={1_000}
-                    value={packForm.capabilities}
-                    onChange={(event) =>
-                      setPackForm((current) => ({
-                        ...current,
-                        capabilities: event.target.value,
-                      }))
-                    }
-                    placeholder="Scaffolding, reviews, testing..."
-                    disabled={saving || deleting}
-                  />
-                </label>
-              </div>
-              {formError && (
-                <div className="report-feedback error-text" role="alert">
-                  {formError}
-                </div>
-              )}
-              {notice && (
-                <div className="report-feedback success-text" role="status">
-                  {notice}
-                </div>
-              )}
-              <div className="agent-editor-actions">
-                {selectedPack && (
-                  <button
-                    className="report-delete-button"
-                    type="button"
-                    onClick={() => void deletePack()}
-                    disabled={saving || deleting}
-                  >
-                    {deleting ? <LoaderCircle className="spin" size={14} /> : <Trash2 size={14} />}
-                    Delete pack
-                  </button>
-                )}
-                <button
-                  className="create-submit"
-                  type="submit"
-                  disabled={saving || deleting || !packForm.name.trim() || !packForm.language.trim()}
-                >
-                  {saving ? <LoaderCircle className="spin" size={14} /> : <Save size={14} />}
-                  {saving ? 'Saving' : selectedPack ? 'Save pack' : 'Add pack'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <div hidden={tab !== 'developer'}>
+        <DeveloperCapabilities onPackCountChange={setPackCount} />
+      </div>
 
       {!loading && !loadError && tab === 'swarm' && (
         <div className="agent-workspace">
