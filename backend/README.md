@@ -99,6 +99,12 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   `PUT /api/assistants/{id}`, and `DELETE /api/assistants/{id}` — manage
   assistant capability profiles with focus areas, optional preferred models,
   and capability lists. Profiles are registry metadata only.
+- `GET /api/development-operations` — Development Operations overview for the
+  Elite Development Team swarm and members, language-pack coverage with elite
+  agent links, development blueprints, and coverage gaps (`pack_without_elite`,
+  `language_without_blueprint`, `blueprint_without_pack`, `swarm_missing`).
+  The response includes `execution: "not_started"` and never assigns or runs
+  work.
 - `GET /api/development-blueprints`, `POST /api/development-blueprints`,
   `GET /api/development-blueprints/{id}`,
   `PUT /api/development-blueprints/{id}`, and

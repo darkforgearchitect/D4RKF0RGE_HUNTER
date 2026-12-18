@@ -38,6 +38,7 @@ use super::{
         save_developer_pack, search_developer_packs, DeveloperCapabilityPackInput,
         DeveloperMatchQuery, DeveloperPackAgentInput, DeveloperPackFilters,
     },
+    development_ops::load_development_operations,
     validate_agent_experience_references, validate_workflow_agent, Agent, AgentExperience,
     AgentExperienceInput, AgentLoungeEvent, ApiError, AppState, KnowledgeItem, KnowledgeRelation,
     KnowledgeRelationInput, Program, ProgramFilters, Report, ReportInput, WorkflowInput,
@@ -497,6 +498,17 @@ impl D4rkforgeMcp {
         .await
         .map_err(api_error)?;
         json_result(&result)
+    }
+
+    #[tool(
+        name = "get_development_operations",
+        description = "Return the Development Operations overview: Elite Development Team swarm and members, language-pack coverage with elite agent links, development blueprints, and coverage gaps. Registry only; nothing is executed."
+    )]
+    async fn get_development_operations(&self) -> Result<CallToolResult, ErrorData> {
+        let overview = load_development_operations(&self.state.pool)
+            .await
+            .map_err(api_error)?;
+        json_result(&overview)
     }
 
     #[tool(
@@ -1432,7 +1444,7 @@ impl D4rkforgeMcp {
 #[tool_handler(
     name = "d4rkf0rge-research",
     version = "0.1.0",
-    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, workflows, and report drafts. Blueprints, swarm plans, and workflow records are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
+    instructions = "Curated, data-oriented research tools for agents, developer capability packs, development operations overview, development and research blueprints, swarm orchestration plans, assistant profiles, programs, knowledge, workflows, and report drafts. Blueprints, swarm plans, and workflow records are bookkeeping only; this server does not execute agents, generate scaffolds, shell commands, security tools, proofs of concept, or patches."
 )]
 impl ServerHandler for D4rkforgeMcp {}
 

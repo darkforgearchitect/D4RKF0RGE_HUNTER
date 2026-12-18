@@ -467,3 +467,51 @@ export interface ResearchBlueprintWriteInput {
   report_id: string | null
   status: CapabilityProfileStatus
 }
+
+export interface ElitePackAgent {
+  agent_id: string
+  agent_name: string
+  agent_role: string
+  proficiency: DeveloperProficiency
+}
+
+export interface PackCoverage {
+  pack: DeveloperCapabilityPack
+  elite_agents: ElitePackAgent[]
+  blueprint_count: number
+}
+
+export interface DevelopmentGap {
+  kind:
+    | 'swarm_missing'
+    | 'pack_without_elite'
+    | 'language_without_blueprint'
+    | 'blueprint_without_pack'
+    | string
+  message: string
+  language: string | null
+  pack_id: string | null
+  pack_name: string | null
+  blueprint_id: string | null
+  blueprint_name: string | null
+}
+
+export interface DevelopmentOpsSummary {
+  pack_count: number
+  blueprint_count: number
+  elite_member_count: number
+  packs_without_elite: number
+  blueprints_without_pack: number
+  languages_without_blueprint: number
+  gap_count: number
+}
+
+export interface DevelopmentOperationsOverview {
+  swarm: SwarmPlan | null
+  members: SwarmMember[]
+  packs: PackCoverage[]
+  blueprints: DevelopmentBlueprint[]
+  gaps: DevelopmentGap[]
+  summary: DevelopmentOpsSummary
+  execution: 'not_started'
+}

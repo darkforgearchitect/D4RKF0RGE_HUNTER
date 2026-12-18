@@ -16,6 +16,7 @@ import type {
   DevelopmentBlueprint,
   DevelopmentBlueprintFilters,
   DevelopmentBlueprintWriteInput,
+  DevelopmentOperationsOverview,
   KnowledgeItem,
   KnowledgeItemFilters,
   KnowledgeItemWriteInput,
@@ -408,6 +409,9 @@ export const api = {
     if (!response.ok) {
       throw new Error(`Request failed (${response.status})`)
     }
+  },
+  developmentOperations(signal?: AbortSignal) {
+    return get<DevelopmentOperationsOverview>('/api/development-operations', signal)
   },
   developmentBlueprints(filters: DevelopmentBlueprintFilters = {}, signal?: AbortSignal) {
     const params = new URLSearchParams()

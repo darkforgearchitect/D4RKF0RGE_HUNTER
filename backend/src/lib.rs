@@ -21,6 +21,7 @@ use uuid::Uuid;
 mod blueprints;
 mod capabilities;
 mod developer;
+mod development_ops;
 mod mcp;
 
 #[derive(Clone)]
@@ -62,6 +63,7 @@ pub fn app(state: AppState) -> Router {
         .merge(blueprints::router())
         .merge(capabilities::router())
         .merge(developer::router())
+        .merge(development_ops::router())
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
@@ -2270,6 +2272,7 @@ mod tests {
             "list_developer_pack_agents",
             "link_agent_to_developer_pack",
             "match_developer_capabilities",
+            "get_development_operations",
             "list_development_blueprints",
             "create_development_blueprint",
             "update_development_blueprint",
