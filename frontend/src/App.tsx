@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Landmark,
   DraftingCompass,
+  Hammer,
   Layers3,
   ListFilter,
   LoaderCircle,
@@ -36,6 +37,7 @@ import { AgentLounge } from './AgentLounge'
 import { AgentCenter } from './AgentCenter'
 import { BlueprintCenter } from './BlueprintCenter'
 import { CapabilitiesCenter } from './CapabilitiesCenter'
+import { DevelopmentOperations } from './DevelopmentOperations'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
 import { InfrastructureCenter } from './InfrastructureCenter'
@@ -371,6 +373,10 @@ function App() {
           <a className="nav-item flex items-center gap-3" href="#agents">
             <Bot size={17} />
             <span>Agent registry</span>
+          </a>
+          <a className="nav-item flex items-center gap-3" href="#development-operations">
+            <Hammer size={17} />
+            <span>Development</span>
           </a>
           <a className="nav-item flex items-center gap-3" href="#capabilities">
             <Layers3 size={17} />
@@ -942,6 +948,7 @@ function App() {
           </div>
 
           <AgentCenter />
+          <DevelopmentOperations />
           <CapabilitiesCenter />
           <BlueprintCenter />
           <AgentLounge />

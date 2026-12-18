@@ -5056,3 +5056,144 @@
     grid-template-columns: 1fr;
   }
 }
+
+.development-operations .agent-center-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dev-ops-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 17px;
+  border-bottom: 1px solid #242630;
+}
+
+.dev-ops-summary > div {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #242630;
+  border-radius: 10px;
+  background: #15161d;
+}
+
+.dev-ops-summary strong {
+  color: #ebe8f7;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-ops-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 14px 17px;
+}
+
+.dev-ops-card,
+.dev-ops-pack {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #242630;
+  border-radius: 10px;
+  background: #15161d;
+}
+
+.dev-ops-card h3 {
+  margin: 0;
+  color: #e2e0ea;
+  font-size: 13px;
+}
+
+.dev-ops-card p,
+.dev-ops-card small,
+.dev-ops-pack small {
+  margin: 0;
+  color: #7f8290;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.dev-ops-member-list,
+.dev-ops-gap-list,
+.dev-ops-blueprint-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dev-ops-member-list li,
+.dev-ops-blueprint-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #7f8290;
+  font-size: 9px;
+}
+
+.dev-ops-member-list strong,
+.dev-ops-blueprint-list strong {
+  display: block;
+  color: #e2e0ea;
+  font-size: 10px;
+}
+
+.dev-ops-gap-list li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid #2a2c36;
+  border-radius: 8px;
+  color: #b7b4c4;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.dev-ops-gap-kind {
+  color: #c9b27d;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dev-ops-section {
+  display: grid;
+  gap: 12px;
+  padding: 0 17px 16px;
+}
+
+.dev-ops-section .agent-list-heading {
+  padding: 0;
+}
+
+.dev-ops-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dev-ops-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #7f8290;
+  font-size: 9px;
+}
+
+@media (max-width: 760px) {
+  .dev-ops-summary,
+  .dev-ops-grid,
+  .dev-ops-pack-grid {
+    grid-template-columns: 1fr;
+  }
+}

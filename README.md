@@ -68,6 +68,7 @@ Capabilities:
 - Code Analysis
 - Testing Support
 - Workflow Automation
+- Development Operations overview (elite swarm, pack coverage, blueprint gaps)
 
 ---
 
