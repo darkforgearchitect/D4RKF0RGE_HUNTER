@@ -19,6 +19,7 @@ use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 mod capabilities;
+mod developer;
 mod mcp;
 
 #[derive(Clone)]
@@ -58,6 +59,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .nest("/mcp", mcp::router(state.clone()))
         .merge(capabilities::router())
+        .merge(developer::router())
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
@@ -2146,6 +2148,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn developer_capability_routes_validate_before_querying() {
+        let (status, body) = get_json("/api/developer-capabilities/match").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("capability"));
+
+        let (status, body) = get_json("/api/developer-capabilities?limit=201").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("limit"));
+
+        let (status, body) = get_json("/api/developer-capabilities?status=archived").await;
+        assert_eq!(status, 400);
+        assert!(body["error"].as_str().unwrap().contains("status"));
+    }
+
+    #[tokio::test]
     async fn mcp_requires_a_configured_bearer_token() {
         let response = app(AppState::test_state())
             .oneshot(Request::builder().uri("/mcp").body(Body::empty()).unwrap())
@@ -2228,6 +2245,10 @@ mod tests {
             "create_report_draft",
             "list_developer_capability_packs",
             "create_developer_capability_pack",
+            "update_developer_capability_pack",
+            "list_developer_pack_agents",
+            "link_agent_to_developer_pack",
+            "match_developer_capabilities",
             "list_swarm_plans",
             "create_swarm_plan",
             "list_swarm_members",

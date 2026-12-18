@@ -24,8 +24,13 @@ use uuid::Uuid;
 use super::{
     agent_experience_by_id,
     capabilities::{
-        AssistantProfile, AssistantProfileInput, DeveloperCapabilityPack,
-        DeveloperCapabilityPackInput, SwarmMember, SwarmMemberInput, SwarmPlan, SwarmPlanInput,
+        AssistantProfile, AssistantProfileInput, SwarmMember, SwarmMemberInput, SwarmPlan,
+        SwarmPlanInput,
+    },
+    developer::{
+        insert_developer_pack, link_pack_agent, match_developer_capabilities, pack_agents,
+        save_developer_pack, search_developer_packs, DeveloperCapabilityPackInput,
+        DeveloperMatchQuery, DeveloperPackAgentInput, DeveloperPackFilters,
     },
     validate_agent_experience_references, validate_workflow_agent, Agent, AgentExperience,
     AgentExperienceInput, AgentLoungeEvent, ApiError, AppState, KnowledgeItem, KnowledgeRelation,
@@ -147,6 +152,56 @@ struct DeveloperPackParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct UpdateDeveloperPackParams {
+    id: String,
+    name: String,
+    language: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    capabilities: Vec<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SearchDeveloperPacksParams {
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    capability: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DeveloperPackIdParams {
+    pack_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct LinkDeveloperPackAgentParams {
+    pack_id: String,
+    agent_id: String,
+    #[serde(default)]
+    proficiency: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct MatchDeveloperCapabilitiesParams {
+    #[serde(default)]
+    capability: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct SwarmPlanParams {
     name: String,
     #[serde(default)]
@@ -207,25 +262,25 @@ struct D4rkforgeMcp {
 impl D4rkforgeMcp {
     #[tool(
         name = "list_developer_capability_packs",
-        description = "List dynamic developer capability packs. Registry only; packs are not executed."
+        description = "List or filter developer capability packs by name or summary text, language, capability, or status. Registry only; packs are not executed."
     )]
     async fn list_developer_capability_packs(
         &self,
-        Parameters(params): Parameters<ListParams>,
+        Parameters(params): Parameters<SearchDeveloperPacksParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        let limit = checked_limit(params.limit)?;
-        let packs = sqlx::query_as::<_, DeveloperCapabilityPack>(
-            r#"
-            SELECT id, name, language, summary, capabilities, status, created_at, updated_at
-            FROM developer_capability_packs
-            ORDER BY lower(name), id
-            LIMIT $1
-            "#,
+        let packs = search_developer_packs(
+            &self.state.pool,
+            DeveloperPackFilters {
+                q: params.query,
+                language: params.language,
+                capability: params.capability,
+                status: params.status,
+                limit: Some(checked_limit(params.limit)?),
+                offset: None,
+            },
         )
-        .bind(limit)
-        .fetch_all(&self.state.pool)
         .await
-        .map_err(database_error("list developer capability packs"))?;
+        .map_err(api_error)?;
         json_result(&packs)
     }
 
@@ -237,39 +292,103 @@ impl D4rkforgeMcp {
         &self,
         Parameters(params): Parameters<DeveloperPackParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        let input = DeveloperCapabilityPackInput {
-            name: params.name,
-            language: params.language,
-            summary: params.summary,
-            capabilities: params.capabilities,
-            status: params.status,
-        }
-        .validate()
-        .map_err(api_error)?;
-        let pack = sqlx::query_as::<_, DeveloperCapabilityPack>(
-            r#"
-            INSERT INTO developer_capability_packs
-                (id, name, language, summary, capabilities, status)
-            VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'planned'))
-            ON CONFLICT (name) DO NOTHING
-            RETURNING id, name, language, summary, capabilities, status, created_at, updated_at
-            "#,
+        let pack = insert_developer_pack(
+            &self.state.pool,
+            DeveloperCapabilityPackInput {
+                name: params.name,
+                language: params.language,
+                summary: params.summary,
+                capabilities: params.capabilities,
+                status: params.status,
+            },
         )
-        .bind(Uuid::new_v4())
-        .bind(&input.name)
-        .bind(&input.language)
-        .bind(&input.summary)
-        .bind(sqlx::types::Json(input.capabilities))
-        .bind(input.status)
-        .fetch_optional(&self.state.pool)
         .await
-        .map_err(database_error("create developer capability pack"))?
-        .ok_or_else(|| {
-            api_error(ApiError::Conflict(
-                "developer capability pack name already exists",
-            ))
-        })?;
+        .map_err(api_error)?;
         json_result(&pack)
+    }
+
+    #[tool(
+        name = "update_developer_capability_pack",
+        description = "Replace a developer capability pack's name, language, summary, capabilities, and optional status. Registry only."
+    )]
+    async fn update_developer_capability_pack(
+        &self,
+        Parameters(params): Parameters<UpdateDeveloperPackParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let id = require_uuid(&params.id, "id")?;
+        let pack = save_developer_pack(
+            &self.state.pool,
+            id,
+            DeveloperCapabilityPackInput {
+                name: params.name,
+                language: params.language,
+                summary: params.summary,
+                capabilities: params.capabilities,
+                status: params.status,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&pack)
+    }
+
+    #[tool(
+        name = "list_developer_pack_agents",
+        description = "List agent profiles linked to a developer capability pack, with their proficiency."
+    )]
+    async fn list_developer_pack_agents(
+        &self,
+        Parameters(params): Parameters<DeveloperPackIdParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let pack_id = require_uuid(&params.pack_id, "pack_id")?;
+        let agents = pack_agents(&self.state.pool, pack_id)
+            .await
+            .map_err(api_error)?;
+        json_result(&agents)
+    }
+
+    #[tool(
+        name = "link_agent_to_developer_pack",
+        description = "Link an agent profile to a developer capability pack with a proficiency of learning, proficient, or expert. Relinking updates the proficiency. This does not start the agent."
+    )]
+    async fn link_agent_to_developer_pack(
+        &self,
+        Parameters(params): Parameters<LinkDeveloperPackAgentParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let pack_id = require_uuid(&params.pack_id, "pack_id")?;
+        let agent_id = require_uuid(&params.agent_id, "agent_id")?;
+        let (link, _) = link_pack_agent(
+            &self.state.pool,
+            pack_id,
+            DeveloperPackAgentInput {
+                agent_id,
+                proficiency: params.proficiency,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&link)
+    }
+
+    #[tool(
+        name = "match_developer_capabilities",
+        description = "Find developer packs and agent profiles that match a capability, a language, or both. Agents match through linked packs or their own profile capabilities. Results are recommendations only; nothing is assigned or executed."
+    )]
+    async fn match_developer_capabilities(
+        &self,
+        Parameters(params): Parameters<MatchDeveloperCapabilitiesParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let result = match_developer_capabilities(
+            &self.state.pool,
+            DeveloperMatchQuery {
+                capability: params.capability,
+                language: params.language,
+                limit: params.limit,
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&result)
     }
 
     #[tool(

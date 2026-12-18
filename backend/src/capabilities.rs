@@ -13,16 +13,6 @@ use crate::{ApiError, AppState};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
-        .route(
-            "/api/developer-capabilities",
-            get(list_developer_packs).post(create_developer_pack),
-        )
-        .route(
-            "/api/developer-capabilities/{id}",
-            get(get_developer_pack)
-                .put(update_developer_pack)
-                .delete(delete_developer_pack),
-        )
         .route("/api/swarms", get(list_swarms).post(create_swarm))
         .route(
             "/api/swarms/{id}",
@@ -46,73 +36,6 @@ pub(crate) fn router() -> Router<AppState> {
                 .put(update_assistant)
                 .delete(delete_assistant),
         )
-}
-
-#[derive(Clone, Debug, FromRow, Serialize)]
-pub(crate) struct DeveloperCapabilityPack {
-    pub id: Uuid,
-    pub name: String,
-    pub language: String,
-    pub summary: String,
-    pub capabilities: sqlx::types::Json<Vec<String>>,
-    pub status: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct DeveloperCapabilityPackInput {
-    pub name: String,
-    pub language: String,
-    #[serde(default)]
-    pub summary: String,
-    #[serde(default)]
-    pub capabilities: Vec<String>,
-    pub status: Option<String>,
-}
-
-impl DeveloperCapabilityPackInput {
-    pub(crate) fn validate(self) -> Result<Self, ApiError> {
-        let name = self.name.trim();
-        let language = self.language.trim();
-        if name.is_empty() || language.is_empty() {
-            return Err(ApiError::BadRequest(
-                "name and language must not be empty".to_owned(),
-            ));
-        }
-        if name.chars().count() > 100 {
-            return Err(ApiError::BadRequest(
-                "name must not exceed 100 characters".to_owned(),
-            ));
-        }
-        if language.chars().count() > 40 {
-            return Err(ApiError::BadRequest(
-                "language must not exceed 40 characters".to_owned(),
-            ));
-        }
-        if self.summary.chars().count() > 4_000 {
-            return Err(ApiError::BadRequest(
-                "summary must not exceed 4000 characters".to_owned(),
-            ));
-        }
-        if self
-            .status
-            .as_ref()
-            .is_some_and(|status| !matches!(status.trim(), "planned" | "ready" | "paused"))
-        {
-            return Err(ApiError::BadRequest(
-                "status must be planned, ready, or paused".to_owned(),
-            ));
-        }
-        let capabilities = normalize_capabilities(self.capabilities)?;
-        Ok(Self {
-            name: name.to_owned(),
-            language: language.to_owned(),
-            summary: self.summary.trim().to_owned(),
-            capabilities,
-            status: self.status.map(|value| value.trim().to_owned()),
-        })
-    }
 }
 
 #[derive(Clone, Debug, FromRow, Serialize)]
@@ -298,7 +221,7 @@ impl AssistantProfileInput {
     }
 }
 
-fn normalize_capabilities(raw: Vec<String>) -> Result<Vec<String>, ApiError> {
+pub(crate) fn normalize_capabilities(raw: Vec<String>) -> Result<Vec<String>, ApiError> {
     let mut capabilities = Vec::new();
     for capability in raw {
         let capability = capability.trim();
@@ -321,128 +244,6 @@ fn normalize_capabilities(raw: Vec<String>) -> Result<Vec<String>, ApiError> {
         ));
     }
     Ok(capabilities)
-}
-
-async fn list_developer_packs(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<DeveloperCapabilityPack>>, ApiError> {
-    let packs = sqlx::query_as::<_, DeveloperCapabilityPack>(
-        r#"
-        SELECT id, name, language, summary, capabilities, status, created_at, updated_at
-        FROM developer_capability_packs
-        ORDER BY lower(name), id
-        "#,
-    )
-    .fetch_all(&state.pool)
-    .await?;
-    Ok(Json(packs))
-}
-
-async fn get_developer_pack(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<DeveloperCapabilityPack>, ApiError> {
-    Ok(Json(developer_pack_by_id(&state.pool, id).await?))
-}
-
-async fn create_developer_pack(
-    State(state): State<AppState>,
-    Json(input): Json<DeveloperCapabilityPackInput>,
-) -> Result<(StatusCode, Json<DeveloperCapabilityPack>), ApiError> {
-    let input = input.validate()?;
-    let pack = sqlx::query_as::<_, DeveloperCapabilityPack>(
-        r#"
-        INSERT INTO developer_capability_packs
-            (id, name, language, summary, capabilities, status)
-        VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'planned'))
-        ON CONFLICT (name) DO NOTHING
-        RETURNING id, name, language, summary, capabilities, status, created_at, updated_at
-        "#,
-    )
-    .bind(Uuid::new_v4())
-    .bind(&input.name)
-    .bind(&input.language)
-    .bind(&input.summary)
-    .bind(sqlx::types::Json(input.capabilities))
-    .bind(input.status)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(ApiError::Conflict("developer capability pack name already exists"))?;
-    Ok((StatusCode::CREATED, Json(pack)))
-}
-
-async fn update_developer_pack(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-    Json(input): Json<DeveloperCapabilityPackInput>,
-) -> Result<Json<DeveloperCapabilityPack>, ApiError> {
-    let input = input.validate()?;
-    let pack = sqlx::query_as::<_, DeveloperCapabilityPack>(
-        r#"
-        UPDATE developer_capability_packs
-        SET name = $2, language = $3, summary = $4, capabilities = $5,
-            status = COALESCE($6, status), updated_at = NOW()
-        WHERE id = $1
-          AND NOT EXISTS (
-              SELECT 1 FROM developer_capability_packs WHERE name = $2 AND id <> $1
-          )
-        RETURNING id, name, language, summary, capabilities, status, created_at, updated_at
-        "#,
-    )
-    .bind(id)
-    .bind(&input.name)
-    .bind(&input.language)
-    .bind(&input.summary)
-    .bind(sqlx::types::Json(input.capabilities))
-    .bind(input.status)
-    .fetch_optional(&state.pool)
-    .await?;
-    if let Some(pack) = pack {
-        return Ok(Json(pack));
-    }
-    let exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM developer_capability_packs WHERE id = $1)",
-    )
-    .bind(id)
-    .fetch_one(&state.pool)
-    .await?;
-    if !exists {
-        return Err(ApiError::NotFound("developer capability pack"));
-    }
-    Err(ApiError::Conflict(
-        "developer capability pack name already exists",
-    ))
-}
-
-async fn delete_developer_pack(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<StatusCode, ApiError> {
-    let result = sqlx::query("DELETE FROM developer_capability_packs WHERE id = $1")
-        .bind(id)
-        .execute(&state.pool)
-        .await?;
-    if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound("developer capability pack"));
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub(crate) async fn developer_pack_by_id(
-    pool: &PgPool,
-    id: Uuid,
-) -> Result<DeveloperCapabilityPack, ApiError> {
-    sqlx::query_as::<_, DeveloperCapabilityPack>(
-        r#"
-        SELECT id, name, language, summary, capabilities, status, created_at, updated_at
-        FROM developer_capability_packs
-        WHERE id = $1
-        "#,
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or(ApiError::NotFound("developer capability pack"))
 }
 
 async fn list_swarms(State(state): State<AppState>) -> Result<Json<Vec<SwarmPlan>>, ApiError> {
@@ -784,35 +585,7 @@ pub(crate) async fn assistant_by_id(
 
 #[cfg(test)]
 mod tests {
-    use super::{AssistantProfileInput, DeveloperCapabilityPackInput, SwarmPlanInput};
-
-    #[test]
-    fn developer_pack_input_validates_and_normalizes() {
-        assert!(DeveloperCapabilityPackInput {
-            name: " ".to_owned(),
-            language: "Rust".to_owned(),
-            summary: String::new(),
-            capabilities: Vec::new(),
-            status: None,
-        }
-        .validate()
-        .is_err());
-
-        let input = DeveloperCapabilityPackInput {
-            name: "  Rust scaffolding  ".to_owned(),
-            language: " Rust ".to_owned(),
-            summary: "  Project bootstrap  ".to_owned(),
-            capabilities: vec!["Scaffold".to_owned(), " scaffold ".to_owned()],
-            status: Some(" ready ".to_owned()),
-        }
-        .validate()
-        .unwrap();
-        assert_eq!(input.name, "Rust scaffolding");
-        assert_eq!(input.language, "Rust");
-        assert_eq!(input.summary, "Project bootstrap");
-        assert_eq!(input.capabilities, vec!["Scaffold"]);
-        assert_eq!(input.status.as_deref(), Some("ready"));
-    }
+    use super::{AssistantProfileInput, SwarmPlanInput};
 
     #[test]
     fn swarm_plan_input_validates_modes_and_status() {
