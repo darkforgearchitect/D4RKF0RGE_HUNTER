@@ -38,6 +38,8 @@ gaps in one panel. Workflow Center can link tasks to a developer pack or
 blueprint and ranks Elite Development Team members first when suggesting
 assignees; suggestions are recommendations only. Infrastructure Operations
 includes an orchestrator registry for Task Scheduler, Workflow Engine, and
-Event Bus status (catalog only). The Agent Registry catalogs responsibilities
-and capabilities; it does not execute agents or report runtime activity. Other
-command-center modules remain roadmap items.
+Event Bus status (catalog only). Pattern Library catalogs reusable engineering
+and research patterns linked to packs (organizational memory; not applied
+automatically). The Agent Registry catalogs responsibilities and capabilities;
+it does not execute agents or report runtime activity. Other command-center
+modules remain roadmap items.

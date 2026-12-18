@@ -24,6 +24,7 @@ mod developer;
 mod development_ops;
 mod mcp;
 mod orchestrator;
+mod patterns;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -66,6 +67,7 @@ pub fn app(state: AppState) -> Router {
         .merge(developer::router())
         .merge(development_ops::router())
         .merge(orchestrator::router())
+        .merge(patterns::router())
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/metrics", get(metrics))
@@ -2480,6 +2482,9 @@ mod tests {
             "create_assistant_profile",
             "list_orchestrator_components",
             "update_orchestrator_component",
+            "list_pattern_library",
+            "create_pattern_library_entry",
+            "update_pattern_library_entry",
         ] {
             assert!(
                 names.contains(&expected),

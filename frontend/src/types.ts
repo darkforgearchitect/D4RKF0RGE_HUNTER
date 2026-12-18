@@ -164,6 +164,55 @@ export interface OrchestratorComponentWriteInput {
   detail: string
 }
 
+export interface PatternEntry {
+  id: string
+  title: string
+  summary: string
+  language: string
+  tags: string[]
+  body: string
+  pack_id: string | null
+  pack_name: string | null
+  blueprint_id: string | null
+  blueprint_name: string | null
+  knowledge_item_id: string | null
+  knowledge_item_title: string | null
+  status: CapabilityProfileStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface PatternFilters {
+  q?: string
+  language?: string
+  tag?: string
+  status?: CapabilityProfileStatus | ''
+  pack_id?: string
+}
+
+export interface PatternOverview {
+  items: PatternEntry[]
+  summary: {
+    total: number
+    ready: number
+    planned: number
+    paused: number
+  }
+  execution: string
+}
+
+export interface PatternWriteInput {
+  title: string
+  summary: string
+  language: string
+  tags: string[]
+  body: string
+  pack_id: string | null
+  blueprint_id: string | null
+  knowledge_item_id: string | null
+  status: CapabilityProfileStatus
+}
+
 export type AgentProfileStatus = 'planned' | 'ready' | 'paused'
 
 export interface Agent {

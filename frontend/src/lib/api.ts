@@ -27,6 +27,10 @@ import type {
   OrchestratorComponent,
   OrchestratorComponentWriteInput,
   OrchestratorOverview,
+  PatternEntry,
+  PatternFilters,
+  PatternOverview,
+  PatternWriteInput,
   Platform,
   Program,
   ProgramFilters,
@@ -439,6 +443,36 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     })
+  },
+  patternLibrary(filters: PatternFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value.trim() !== '') params.set(key, value.trim())
+    }
+    const query = params.toString()
+    return get<PatternOverview>(`/api/pattern-library${query ? `?${query}` : ''}`, signal)
+  },
+  createPatternLibraryEntry(input: PatternWriteInput) {
+    return request<PatternEntry>('/api/pattern-library', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updatePatternLibraryEntry(id: string, input: PatternWriteInput) {
+    return request<PatternEntry>(`/api/pattern-library/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deletePatternLibraryEntry(id: string) {
+    const response = await fetch(`/api/pattern-library/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
   },
   developmentBlueprints(filters: DevelopmentBlueprintFilters = {}, signal?: AbortSignal) {
     const params = new URLSearchParams()
