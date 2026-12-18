@@ -34,6 +34,8 @@ Registry catalogs development scaffolds and research engagement plans, with
 optional links to developer packs, programs, and report drafts; it does not
 generate projects or run workflows. Development Operations shows elite-team
 swarm membership, language-pack coverage, blueprint inventory, and coverage
-gaps in one panel. The Agent Registry catalogs responsibilities and
-capabilities; it does not execute agents or report runtime activity. Other
-command-center modules remain roadmap items.
+gaps in one panel. Workflow Center can link tasks to a developer pack or
+blueprint and ranks Elite Development Team members first when suggesting
+assignees; suggestions are recommendations only. The Agent Registry catalogs
+responsibilities and capabilities; it does not execute agents or report
+runtime activity. Other command-center modules remain roadmap items.

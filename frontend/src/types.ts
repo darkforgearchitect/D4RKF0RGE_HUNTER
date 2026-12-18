@@ -161,9 +161,23 @@ export interface WorkflowTask {
   priority: WorkflowPriority
   assigned_agent_id: string | null
   assigned_agent_name: string | null
+  pack_id: string | null
+  pack_name: string | null
+  blueprint_id: string | null
+  blueprint_name: string | null
   due_date: string | null
   created_at: string
   updated_at: string
+}
+
+export interface WorkflowAssigneeSuggestion {
+  agent_id: string
+  agent_name: string
+  agent_role: string
+  agent_status: AgentProfileStatus
+  source: 'pack' | 'registry'
+  proficiency: DeveloperProficiency | null
+  elite_member: boolean
 }
 
 export interface WorkflowCounts {
@@ -184,6 +198,8 @@ export interface WorkflowWriteInput {
   status: WorkflowTaskStatus
   priority: WorkflowPriority
   assigned_agent_id: string | null
+  pack_id: string | null
+  blueprint_id: string | null
   due_date: string | null
 }
 

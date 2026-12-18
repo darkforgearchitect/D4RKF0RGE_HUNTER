@@ -28,9 +28,11 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   listing and updating development and research blueprints; creating developer
   packs, blueprints, swarm plans, swarm memberships, assistant profiles, lounge
   entries, and knowledge relationships; updating developer packs and linking
-  agents to them; and queuing or updating workflow tasks and report drafts.
-  Swarm and workflow records are bookkeeping only. The server does not execute
-  agents, shell commands, security tools, proofs of concept, or patches.
+  agents to them; queuing or updating workflow tasks (including optional pack
+  and blueprint handoffs) and report drafts; and suggesting workflow assignees
+  with elite pack-linked agents preferred. Swarm and workflow records are
+  bookkeeping only. The server does not execute agents, shell commands,
+  security tools, proofs of concept, or patches.
   External MCP servers are not connected by this endpoint.
 - `GET /api/metrics` — process uptime, API-host CPU, memory, and mounted-storage
   usage, plus PostgreSQL connectivity and event-bus, agent-runtime, and
@@ -50,13 +52,16 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   These endpoints record bookkeeping only; they do not move funds or identify
   an individual actor because authentication is not yet implemented.
 - `GET /api/workflows` — list manually tracked workflow tasks and status totals.
-- `POST /api/workflows` — add a task with an optional due date, priority, and
-  assigned agent profile.
+- `POST /api/workflows` — add a task with an optional due date, priority,
+  assigned agent profile, developer pack, and development blueprint.
+- `GET /api/workflows/suggested-assignees` — recommend agent profiles for a
+  handoff, preferring Elite Development Team members linked to the selected
+  pack (or the blueprint's pack). Recommendations only.
 - `GET /api/workflows/{id}`, `PUT /api/workflows/{id}`, and
   `DELETE /api/workflows/{id}` — retrieve, replace, or delete a task. Statuses
   are `queued`, `in_progress`, `blocked`, and `completed`; priorities are
-  `low`, `normal`, `high`, and `urgent`. Deleting an agent profile clears its
-  assignment from existing tasks.
+  `low`, `normal`, `high`, and `urgent`. Deleting an agent, pack, or blueprint
+  clears the matching optional references.
   Workflow records coordinate work only: they do not schedule jobs, invoke
   tools, or execute agents.
 - `GET /api/developer-capabilities`, `POST /api/developer-capabilities`,

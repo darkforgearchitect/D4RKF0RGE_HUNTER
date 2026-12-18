@@ -39,10 +39,11 @@ use super::{
         DeveloperMatchQuery, DeveloperPackAgentInput, DeveloperPackFilters,
     },
     development_ops::load_development_operations,
-    validate_agent_experience_references, validate_workflow_agent, Agent, AgentExperience,
+    load_workflow_assignee_suggestions, validate_agent_experience_references,
+    validate_workflow_agent, validate_workflow_handoffs, Agent, AgentExperience,
     AgentExperienceInput, AgentLoungeEvent, ApiError, AppState, KnowledgeItem, KnowledgeRelation,
-    KnowledgeRelationInput, Program, ProgramFilters, Report, ReportInput, WorkflowInput,
-    WorkflowTask,
+    KnowledgeRelationInput, Program, ProgramFilters, Report, ReportInput, WorkflowAssigneeQuery,
+    WorkflowInput, WorkflowTask,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -113,6 +114,10 @@ struct QueueWorkflowParams {
     priority: Option<String>,
     #[serde(default)]
     assigned_agent_id: Option<String>,
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    blueprint_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -128,7 +133,21 @@ struct UpdateWorkflowParams {
     #[serde(default)]
     assigned_agent_id: Option<String>,
     #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    blueprint_id: Option<String>,
+    #[serde(default)]
     due_date: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SuggestWorkflowAssigneesParams {
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    blueprint_id: Option<String>,
+    #[serde(default)]
+    limit: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1213,10 +1232,14 @@ impl D4rkforgeMcp {
         let tasks = sqlx::query_as::<_, WorkflowTask>(
             r#"
             SELECT task.id, task.title, task.description, task.status, task.priority,
-                   task.assigned_agent_id, agent.name AS assigned_agent_name, task.due_date,
-                   task.created_at, task.updated_at
+                   task.assigned_agent_id, agent.name AS assigned_agent_name,
+                   task.pack_id, pack.name AS pack_name,
+                   task.blueprint_id, blueprint.name AS blueprint_name,
+                   task.due_date, task.created_at, task.updated_at
             FROM workflow_tasks AS task
             LEFT JOIN agents AS agent ON agent.id = task.assigned_agent_id
+            LEFT JOIN developer_capability_packs AS pack ON pack.id = task.pack_id
+            LEFT JOIN development_blueprints AS blueprint ON blueprint.id = task.blueprint_id
             ORDER BY
                 CASE task.status
                     WHEN 'queued' THEN 0
@@ -1252,12 +1275,16 @@ impl D4rkforgeMcp {
         Parameters(params): Parameters<QueueWorkflowParams>,
     ) -> Result<CallToolResult, ErrorData> {
         let assigned_agent_id = parse_uuid(params.assigned_agent_id, "assigned_agent_id")?;
+        let pack_id = parse_uuid(params.pack_id, "pack_id")?;
+        let blueprint_id = parse_uuid(params.blueprint_id, "blueprint_id")?;
         let input = WorkflowInput {
             title: params.title,
             description: params.description,
             status: None,
             priority: params.priority,
             assigned_agent_id,
+            pack_id,
+            blueprint_id,
             due_date: None,
         }
         .validate()
@@ -1265,13 +1292,16 @@ impl D4rkforgeMcp {
         validate_workflow_agent(&self.state.pool, input.assigned_agent_id)
             .await
             .map_err(api_error)?;
+        validate_workflow_handoffs(&self.state.pool, input.pack_id, input.blueprint_id)
+            .await
+            .map_err(api_error)?;
 
         let id = Uuid::new_v4();
         sqlx::query(
             r#"
             INSERT INTO workflow_tasks
-                (id, title, description, status, priority, assigned_agent_id, due_date)
-            VALUES ($1, $2, $3, 'queued', $4, $5, NULL)
+                (id, title, description, status, priority, assigned_agent_id, pack_id, blueprint_id, due_date)
+            VALUES ($1, $2, $3, 'queued', $4, $5, $6, $7, NULL)
             "#,
         )
         .bind(id)
@@ -1279,6 +1309,8 @@ impl D4rkforgeMcp {
         .bind(&input.description)
         .bind(input.priority.as_deref().unwrap_or("normal"))
         .bind(input.assigned_agent_id)
+        .bind(input.pack_id)
+        .bind(input.blueprint_id)
         .execute(&self.state.pool)
         .await
         .map_err(database_error("queue workflow task"))?;
@@ -1293,6 +1325,27 @@ impl D4rkforgeMcp {
     }
 
     #[tool(
+        name = "suggest_workflow_assignees",
+        description = "Suggest agent profiles for a workflow handoff, preferring Elite Development Team members linked to the selected developer pack or blueprint. Recommendations only; nothing is assigned or executed."
+    )]
+    async fn suggest_workflow_assignees(
+        &self,
+        Parameters(params): Parameters<SuggestWorkflowAssigneesParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let suggestions = load_workflow_assignee_suggestions(
+            &self.state.pool,
+            WorkflowAssigneeQuery {
+                pack_id: parse_uuid(params.pack_id, "pack_id")?,
+                blueprint_id: parse_uuid(params.blueprint_id, "blueprint_id")?,
+                limit: Some(checked_limit(params.limit)?),
+            },
+        )
+        .await
+        .map_err(api_error)?;
+        json_result(&suggestions)
+    }
+
+    #[tool(
         name = "update_workflow_task",
         description = "Update a manually tracked workflow task. Status and assignment changes are bookkeeping only; the task is never executed."
     )]
@@ -1302,6 +1355,8 @@ impl D4rkforgeMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let id = require_uuid(&params.id, "id")?;
         let assigned_agent_id = parse_uuid(params.assigned_agent_id, "assigned_agent_id")?;
+        let pack_id = parse_uuid(params.pack_id, "pack_id")?;
+        let blueprint_id = parse_uuid(params.blueprint_id, "blueprint_id")?;
         let due_date = parse_due_date(params.due_date)?;
         let input = WorkflowInput {
             title: params.title,
@@ -1309,6 +1364,8 @@ impl D4rkforgeMcp {
             status: params.status,
             priority: params.priority,
             assigned_agent_id,
+            pack_id,
+            blueprint_id,
             due_date,
         }
         .validate()
@@ -1316,12 +1373,16 @@ impl D4rkforgeMcp {
         validate_workflow_agent(&self.state.pool, input.assigned_agent_id)
             .await
             .map_err(api_error)?;
+        validate_workflow_handoffs(&self.state.pool, input.pack_id, input.blueprint_id)
+            .await
+            .map_err(api_error)?;
 
         let result = sqlx::query(
             r#"
             UPDATE workflow_tasks
             SET title = $2, description = $3, status = $4, priority = $5,
-                assigned_agent_id = $6, due_date = $7, updated_at = NOW()
+                assigned_agent_id = $6, pack_id = $7, blueprint_id = $8, due_date = $9,
+                updated_at = NOW()
             WHERE id = $1
             "#,
         )
@@ -1331,6 +1392,8 @@ impl D4rkforgeMcp {
         .bind(input.status.as_deref().unwrap_or("queued"))
         .bind(input.priority.as_deref().unwrap_or("normal"))
         .bind(input.assigned_agent_id)
+        .bind(input.pack_id)
+        .bind(input.blueprint_id)
         .bind(input.due_date)
         .execute(&self.state.pool)
         .await
