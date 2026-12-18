@@ -13,6 +13,7 @@ import {
   FileText,
   LayoutDashboard,
   Landmark,
+  DraftingCompass,
   Layers3,
   ListFilter,
   LoaderCircle,
@@ -33,6 +34,7 @@ import {
 import { api } from './lib/api'
 import { AgentLounge } from './AgentLounge'
 import { AgentCenter } from './AgentCenter'
+import { BlueprintCenter } from './BlueprintCenter'
 import { CapabilitiesCenter } from './CapabilitiesCenter'
 import { KnowledgeCenter } from './KnowledgeCenter'
 import { KnowledgeGraph } from './KnowledgeGraph'
@@ -373,6 +375,10 @@ function App() {
           <a className="nav-item flex items-center gap-3" href="#capabilities">
             <Layers3 size={17} />
             <span>Capabilities</span>
+          </a>
+          <a className="nav-item flex items-center gap-3" href="#blueprints">
+            <DraftingCompass size={17} />
+            <span>Blueprints</span>
           </a>
           <a className="nav-item flex items-center gap-3" href="#agent-lounge">
             <MessagesSquare size={17} />
@@ -937,6 +943,7 @@ function App() {
 
           <AgentCenter />
           <CapabilitiesCenter />
+          <BlueprintCenter />
           <AgentLounge />
           <KnowledgeCenter />
           <KnowledgeGraph />

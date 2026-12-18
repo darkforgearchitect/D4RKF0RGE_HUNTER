@@ -13,6 +13,9 @@ import type {
   DeveloperPackAgent,
   DeveloperPackAgentWriteInput,
   DeveloperPackFilters,
+  DevelopmentBlueprint,
+  DevelopmentBlueprintFilters,
+  DevelopmentBlueprintWriteInput,
   KnowledgeItem,
   KnowledgeItemFilters,
   KnowledgeItemWriteInput,
@@ -26,6 +29,9 @@ import type {
   ProgramWriteInput,
   Report,
   ReportWriteInput,
+  ResearchBlueprint,
+  ResearchBlueprintFilters,
+  ResearchBlueprintWriteInput,
   SwarmMember,
   SwarmMemberWriteInput,
   SwarmPlan,
@@ -397,6 +403,75 @@ export const api = {
   },
   async deleteAssistant(id: string) {
     const response = await fetch(`/api/assistants/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  developmentBlueprints(filters: DevelopmentBlueprintFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value.trim() !== '') params.set(key, value.trim())
+    }
+    const query = params.toString()
+    return get<DevelopmentBlueprint[]>(
+      `/api/development-blueprints${query ? `?${query}` : ''}`,
+      signal,
+    )
+  },
+  createDevelopmentBlueprint(input: DevelopmentBlueprintWriteInput) {
+    return request<DevelopmentBlueprint>('/api/development-blueprints', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateDevelopmentBlueprint(id: string, input: DevelopmentBlueprintWriteInput) {
+    return request<DevelopmentBlueprint>(
+      `/api/development-blueprints/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+    )
+  },
+  async deleteDevelopmentBlueprint(id: string) {
+    const response = await fetch(`/api/development-blueprints/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`)
+    }
+  },
+  researchBlueprints(filters: ResearchBlueprintFilters = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value.trim() !== '') params.set(key, value.trim())
+    }
+    const query = params.toString()
+    return get<ResearchBlueprint[]>(
+      `/api/research-blueprints${query ? `?${query}` : ''}`,
+      signal,
+    )
+  },
+  createResearchBlueprint(input: ResearchBlueprintWriteInput) {
+    return request<ResearchBlueprint>('/api/research-blueprints', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  updateResearchBlueprint(id: string, input: ResearchBlueprintWriteInput) {
+    return request<ResearchBlueprint>(`/api/research-blueprints/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+  async deleteResearchBlueprint(id: string) {
+    const response = await fetch(`/api/research-blueprints/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
     if (!response.ok) {

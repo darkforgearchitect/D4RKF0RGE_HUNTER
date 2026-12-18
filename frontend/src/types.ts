@@ -400,3 +400,70 @@ export interface AssistantProfileWriteInput {
   preferred_model: string | null
   status: CapabilityProfileStatus
 }
+
+export interface DevelopmentBlueprint {
+  id: string
+  name: string
+  language: string
+  stack: string[]
+  summary: string
+  outline_steps: string[]
+  pack_id: string | null
+  pack_name: string | null
+  status: CapabilityProfileStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface DevelopmentBlueprintFilters {
+  q?: string
+  language?: string
+  stack?: string
+  status?: CapabilityProfileStatus | ''
+  pack_id?: string
+}
+
+export interface DevelopmentBlueprintWriteInput {
+  name: string
+  language: string
+  stack: string[]
+  summary: string
+  outline_steps: string[]
+  pack_id: string | null
+  status: CapabilityProfileStatus
+}
+
+export interface ResearchBlueprint {
+  id: string
+  name: string
+  engagement_focus: string
+  summary: string
+  planning_steps: string[]
+  reporting_steps: string[]
+  program_id: string | null
+  program_name: string | null
+  report_id: string | null
+  report_title: string | null
+  status: CapabilityProfileStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface ResearchBlueprintFilters {
+  q?: string
+  engagement_focus?: string
+  status?: CapabilityProfileStatus | ''
+  program_id?: string
+  report_id?: string
+}
+
+export interface ResearchBlueprintWriteInput {
+  name: string
+  engagement_focus: string
+  summary: string
+  planning_steps: string[]
+  reporting_steps: string[]
+  program_id: string | null
+  report_id: string | null
+  status: CapabilityProfileStatus
+}
