@@ -794,11 +794,14 @@ All Rights Reserved.
 # Project Status
 
 **Status:** Foundation in progress — command-center registries, programs,
-knowledge, workflows, blueprints, development operations, and orchestrator
-status catalog are live as bookkeeping surfaces (no agent/tool execution yet).
+knowledge, workflows, blueprints, development operations, orchestrator catalog,
+pattern library, and agents/deployments layouts are live as bookkeeping
+surfaces (no agent/tool execution yet).
 
-**Next Milestone:** Orchestrator wiring beyond registry, auth, and deeper
-telemetry — still preserving the registry-only boundary until explicitly enabled.
+**Status map:** [`docs/PLATFORM_STATUS.md`](docs/PLATFORM_STATUS.md)
+
+**Next Milestone:** Auth, durable event bus, and deeper telemetry — still
+preserving the registry-only boundary until explicitly enabled.
 
 **Prepared For:** Christopher Adkins
 
