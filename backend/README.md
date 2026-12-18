@@ -69,6 +69,10 @@ not be exposed to an untrusted network. The MCP endpoint requires a strong
   `planned`, `ready`, and `paused`. Packs are registry metadata only.
   Migrations seed packs for Rust, Python, TypeScript, React, PostgreSQL, Go,
   C++, and Solidity; seeds never overwrite packs with the same name.
+  Migration `0012_elite_development_team.sql` seeds five development agent
+  profiles, the Elite Development Team swarm (lead/follower), pack links with
+  proficiency, and an Elite Development Assistant. Seeds skip rows that already
+  exist by name or membership.
   The list accepts optional `q` (name or summary), `language`, `capability`
   (case-insensitive exact entry), and `status` filters plus `limit` (1–200,
   default 100) and `offset`. Each pack reports its linked `agent_count`.
